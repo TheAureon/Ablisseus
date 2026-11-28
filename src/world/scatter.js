@@ -164,10 +164,16 @@ function buildInstances(parts, layer, items) {
     });
     inst.castShadow = !!layer.castShadow;
     inst.receiveShadow = true;
+    // Small plants (grass, flowers, ferns) go on their own layer: too small to show in the sea's reflection,
+    // which skips them (see seaReflection.js).
+    if (!layer.castShadow && (layer.drawDistance ?? Infinity) <= 200) inst.layers.set(SMALL_PLANTS_LAYER);
     group.add(inst);
   }
   return group;
 }
+
+/** Render layer of small plants (the main camera sees it, the sea's mirror view doesn't). */
+export const SMALL_PLANTS_LAYER = 1;
 
 // Props are grouped into square chunks of land. A chunk is skipped entirely
 // when it is off-screen or further away than its layer's drawDistance, which

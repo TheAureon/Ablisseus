@@ -49,6 +49,7 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     mirror.position.copy(view);
     mirror.up.copy(up);
     mirror.lookAt(look);
+    mirror.layers.set(0); // (not the small plants' layer)
     mirror.near = camera.near;
     mirror.far = camera.far;
     mirror.updateMatrixWorld();

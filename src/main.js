@@ -17,7 +17,7 @@ import { loadGroundTextures } from './world/groundTextures.js';
 import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
-import { createScatter, createPlacedProps, updateScatter, canopies } from './world/scatter.js';
+import { createScatter, createPlacedProps, updateScatter, canopies, SMALL_PLANTS_LAYER } from './world/scatter.js';
 import { placeLandmarks, createLandmarks } from './world/landmarks.js';
 import { createTrails } from './world/trails.js';
 import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, createSeaMask } from './world/river.js';
@@ -52,6 +52,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.render.fov, innerWidth / innerHeight, 0.1, 12000);
+camera.layers.enable(SMALL_PLANTS_LAYER);
 
 // ── Post-processing (bloom) ─────────────────────────────────────────────────
 const bloomCfg = CONFIG.render.bloom;
