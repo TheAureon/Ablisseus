@@ -13,7 +13,12 @@ import { randomIslandPoint } from './islands.js';
 
 function addSway(material, amount, height, thin) {
   const m = material.clone();
+  // Keep whatever the material already does to its shader (e.g. recoloured leaves), then add the sway.
+  const own = Object.hasOwn(material, 'onBeforeCompile') ? material.onBeforeCompile : null;
+  const ownKey = own ? material.customProgramCacheKey() : '';
+  m.customProgramCacheKey = () => `sway|${thin ? 1 : 0}|${ownKey}`;
   m.onBeforeCompile = (shader) => {
+    own?.(shader);
     applyAtmosphere(shader);
     shader.uniforms.uSway = { value: amount };
     shader.uniforms.uWindSpeed = { value: CONFIG.wind.speed };

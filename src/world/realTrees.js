@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { Tree } from '@dgreenheck/ez-tree';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyAtmosphere } from '../atmosphere.js';
 
 export const KINDS = {
   pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.6 },
@@ -111,6 +112,7 @@ function toStandard(material, recolour = null, vary = null) {
     const a = new THREE.Color(recolour);
     const b = new THREE.Color(vary ?? recolour);
     m.onBeforeCompile = (shader) => {
+      applyAtmosphere(shader); // (a material with its own hook must still take the shared fog and haze)
       shader.uniforms.uLeafA = { value: a };
       shader.uniforms.uLeafB = { value: b };
       shader.fragmentShader = shader.fragmentShader
