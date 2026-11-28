@@ -12,9 +12,14 @@
 //   recolour leaf colour that replaces the photo's green entirely (blossom, autumn),
 //            keeping its light and shade; `vary` a second colour mixed in patchily
 //   leafSize leaf card size relative to the preset
+//   gnarl    how crooked the branches are, relative to the preset
+//   spread   crown width relative to its height (1 = as grown)
+//   aerialRoots  roots hanging from the branches to the ground, as a banyan's
+//   landmark one tree, not scattered: a single variant, no far version
 
 import * as THREE from 'three';
 import { Tree } from '@dgreenheck/ez-tree';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const KINDS = {
   pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.6 },
@@ -22,12 +27,17 @@ export const KINDS = {
   tree: { preset: 'Oak Medium', height: 8, leaves: '#d8f0c0' },
   treeAutumn: { preset: 'Oak Medium', height: 8, recolour: '#d9622a', vary: '#b8361e' },
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
-  treeBirch: { preset: 'Aspen Large', height: 11, leaves: '#d9f0a8' },
+  treeBirch: { preset: 'Aspen Large', height: 11, recolour: '#7fae4c', vary: '#a2c463', density: 1.4 },
   // Cherry: a low, spreading crown thick with pale pink blossom, on dark bark.
   treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85 },
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
   bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8' },
+  // Landmarks: one great tree each, at full detail.
+  elderTree: { preset: 'Oak Large', height: 22, leaves: '#cfe8b0', density: 1.5, gnarl: 1.8, spread: 1.15, landmark: true },
+  motherBlossom: { preset: 'Oak Large', height: 18, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 2.0, spread: 1.2, landmark: true },
+  silverBirch: { preset: 'Aspen Large', height: 24, recolour: '#7fae4c', vary: '#a2c463', density: 2.6, spread: 1.3, landmark: true },
+  greatBanyan: { preset: 'Oak Large', height: 20, leaves: '#a8d890', density: 1.7, spread: 1.6, gnarl: 1.5, aerialRoots: 70, landmark: true },
 };
 
 const VARIANTS = 3; // different trees of each kind (seeds)
@@ -81,6 +91,7 @@ function grow(spec, seed, detail) {
   }
   o.leaves.count = Math.round(o.leaves.count * (spec.density ?? 1) * (detail === 'low' ? 0.45 : 1));
   if (spec.leafSize) o.leaves.size *= spec.leafSize;
+  if (spec.gnarl) for (const k of Object.keys(o.branch.gnarliness)) o.branch.gnarliness[k] *= spec.gnarl;
   if (detail === 'low') {
     // Far away: fewer sides to the branches, the finest twigs gone, bigger leaf cards in their place.
     for (const k of Object.keys(o.branch.sections)) o.branch.sections[k] = Math.max(3, Math.round(o.branch.sections[k] * 0.5));
@@ -99,12 +110,50 @@ function grow(spec, seed, detail) {
     const mesh = new THREE.Mesh(child.geometry.clone(), toStandard(child.material, isLeaves ? spec.recolour : null, isLeaves ? spec.vary : null));
     child.updateWorldMatrix(true, false);
     mesh.geometry.applyMatrix4(child.matrixWorld);
-    mesh.geometry.scale(s, s, s);
+    mesh.geometry.scale(s * (spec.spread ?? 1), s, s * (spec.spread ?? 1));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
   });
+  if (spec.aerialRoots) addAerialRoots(group, spec, seed);
   return group;
+}
+
+/** A banyan's roots: thin strands hanging from the branches, the oldest grown thick down into the ground. */
+function addAerialRoots(group, spec, seed) {
+  const branches = group.children.find((m) => m.material.map && !m.material.alphaTest) ?? group.children[0];
+  const pos = branches.geometry.attributes.position;
+  let r = seed;
+  const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const pieces = [];
+  const H = spec.height;
+  for (let tries = 0; pieces.length < spec.aerialRoots && tries < spec.aerialRoots * 200; tries++) {
+    const i = Math.floor(rand() * pos.count);
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (y < H * 0.3 || y > H * 0.62 || Math.hypot(x, z) < H * 0.18) continue; // (from the spreading limbs, not the trunk or crown top)
+    const pillar = pieces.length < spec.aerialRoots * 0.15; // (some have reached the ground and thickened into pillars)
+    const length = pillar ? y + 0.4 : y * (0.35 + rand() * 0.6);
+    const radius = pillar ? 0.18 + rand() * 0.22 : 0.025 + rand() * 0.04;
+    const geo = new THREE.CylinderGeometry(radius * 0.8, radius * (pillar ? 1.6 : 1), length, pillar ? 7 : 4, 4);
+    // A slight sway and kink, as roots never hang quite straight.
+    const p = geo.attributes.position;
+    const kx = (rand() - 0.5) * 0.6;
+    const kz = (rand() - 0.5) * 0.6;
+    for (let v = 0; v < p.count; v++) {
+      const t = (p.getY(v) + length / 2) / length;
+      p.setX(v, p.getX(v) + kx * Math.sin(t * Math.PI));
+      p.setZ(v, p.getZ(v) + kz * Math.sin(t * Math.PI));
+    }
+    geo.translate(x, y - length / 2, z);
+    pieces.push(geo);
+  }
+  if (!pieces.length) return;
+  const roots = new THREE.Mesh(mergeGeometries(pieces.map((g) => g.toNonIndexed())), branches.material);
+  roots.castShadow = true;
+  roots.receiveShadow = true;
+  group.add(roots);
 }
 
 /** Grows every kind: { name: { variants: [{ high, low }] } }. */
@@ -114,9 +163,10 @@ export function growTrees(names = Object.keys(KINDS)) {
     const spec = KINDS[name];
     if (!spec) continue;
     out[name] = { variants: [] };
-    for (let v = 0; v < VARIANTS; v++) {
+    for (let v = 0; v < (spec.landmark ? 1 : VARIANTS); v++) {
       const seed = 1000 + v * 7919 + name.length * 31;
-      out[name].variants.push({ high: grow(spec, seed, 'high'), low: grow(spec, seed, 'low') });
+      const high = grow(spec, seed, 'high');
+      out[name].variants.push({ high, low: spec.landmark ? high : grow(spec, seed, 'low') });
     }
   }
   return out;
