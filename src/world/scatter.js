@@ -277,13 +277,20 @@ const lastCamera = new THREE.Vector3();
 export function updateScatter(cameraPosition) {
   lastCamera.copy(cameraPosition);
   const scale = CONFIG.render.drawDistanceScale;
+  let changed = false;
   for (const chunk of chunks) {
     const d = chunk.userData;
     const reach = d.reach ?? CONFIG.render.chunkSize * 0.71; // half a chunk's diagonal
     const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
     // (each level takes over where the one before stops: by whole chunks, so they never double up)
-    chunk.visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+    const visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+    if (visible !== chunk.visible) {
+      chunk.userData.castsShadow ??= chunk.children.some((m) => m.castShadow);
+      if (chunk.userData.castsShadow) changed = true;
+    }
+    chunk.visible = visible;
   }
+  return changed; // (true when something that casts a shadow came or went)
 }
 
 /**

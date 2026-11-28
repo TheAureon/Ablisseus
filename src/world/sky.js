@@ -335,6 +335,11 @@ export function createSky(scene, renderer) {
 
   scene.fog = new THREE.FogExp2('#ffffff', 0.004);
   scene.add(dome, sun, sun.target, ambient);
+  const snapped = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const AXIS_X = new THREE.Vector3(1, 0, 0);
+  const AXIS_Y = new THREE.Vector3(0, 1, 0);
 
   // ── Sky light ──
   // Every so often the sky is captured into a soft, blurred image that lights
@@ -400,8 +405,17 @@ export function createSky(scene, renderer) {
 
     sun.color.copy(state.lightColor);
     sun.intensity = state.lightIntensity;
-    sun.position.copy(focus).addScaledVector(lightDir, 200);
-    sun.target.position.copy(focus);
+    // The shadow area follows you in whole shadow-map pixels (seen from the sun), so it holds still
+    // between steps: no shimmering edges, and an unchanged shadow map can be reused (see main.js).
+    snapped.copy(extra.shadowFocus ?? focus); // (your feet, not the bobbing camera: still while you stand)
+    const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+    side.crossVectors(lightDir, Math.abs(lightDir.y) > 0.99 ? AXIS_X : AXIS_Y).normalize();
+    up.crossVectors(side, lightDir).normalize();
+    const a = snapped.dot(side);
+    const b = snapped.dot(up);
+    snapped.addScaledVector(side, Math.round(a / texel) * texel - a).addScaledVector(up, Math.round(b / texel) * texel - b);
+    sun.position.copy(snapped).addScaledVector(lightDir, 200);
+    sun.target.position.copy(snapped);
 
     ambient.color.copy(state.ambientSky);
     ambient.groundColor.copy(state.ambientGround);
@@ -425,5 +439,5 @@ export function createSky(scene, renderer) {
     scene.fog.density = state.fogDensity * fogMultiplier;
   }
 
-  return { update, state, lightDir, sunDir };
+  return { update, state, lightDir, sunDir, sun };
 }
