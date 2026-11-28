@@ -78,7 +78,6 @@ function addSway(material, amount, height, thin) {
         totalEmissiveRadiance += diffuseColor.rgb * uSunColor * backlit * vPlantHeight * uThin * 3.2;`,
       );
   };
-  m.customProgramCacheKey = () => 'sway2';
   return m;
 }
 

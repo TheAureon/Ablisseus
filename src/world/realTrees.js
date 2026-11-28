@@ -122,7 +122,7 @@ function toStandard(material, recolour = null, vary = null) {
           `#include <map_fragment>
           float leafLight = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           float pick = fract(sin(dot(floor(vMapUv * 3.0 + gl_FragCoord.xy * 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-          diffuseColor.rgb = mix(uLeafA, uLeafB, pick * 0.6) * clamp(leafLight * 2.6, 0.35, 1.25);`,
+          diffuseColor.rgb = mix(uLeafA, uLeafB, pick * 0.6) * (0.6 + 0.55 * clamp(leafLight * 4.0, 0.0, 1.0)); // (the photo's shading, kept bright)`,
         );
     };
     m.customProgramCacheKey = () => `leaf-${recolour}-${vary}`;
