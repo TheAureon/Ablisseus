@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8" /><title>Tree preview</title><style>body{margin:0}canvas{display:block}</style></head>
+<body>
+<script type="module">
+  import * as THREE from 'three';
+  import { growTrees } from '/src/world/realTrees.js';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+  const names = (new URLSearchParams(location.search).get('k') ?? 'treeBlossom').split(',');
+  const grown = growTrees(names);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#a9c2d6');
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.5;
+  const sun = new THREE.DirectionalLight('#fff4e0', 2.8); sun.position.set(30, 60, 25); sun.castShadow = true; sun.shadow.mapSize.setScalar(2048);
+  Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 200 }); scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#5f6b3e' })); ground.receiveShadow = true; scene.add(ground);
+  let x = 0, tallest = 1; const info = [];
+  const trees = names.map((n) => grown[n].variants[0].high);
+  const boxes = trees.map((t) => new THREE.Box3().setFromObject(t));
+  const widths = boxes.map((b) => Math.max(b.max.x - b.min.x, 2));
+  const total = widths.reduce((a, b) => a + b * 1.1, 0); x = -total / 2;
+  trees.forEach((t, i) => { t.position.x = x + widths[i] * 0.55; x += widths[i] * 1.1; tallest = Math.max(tallest, boxes[i].max.y); scene.add(t);
+    let tris = 0; t.traverse((c) => { if (c.isMesh) tris += (c.geometry.index ? c.geometry.index.count : c.geometry.attributes.position.count) / 3; });
+    info.push(`${names[i]}: ${Math.round(tris)} tris, ${(boxes[i].max.y).toFixed(1)} m`); });
+  const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 2000);
+  const span = Math.max(total, tallest * 1.5); camera.position.set(0, tallest * 0.5, span * 1.2); camera.lookAt(0, tallest * 0.45, 0);
+  setTimeout(() => { renderer.render(scene, camera); window.INFO = info; window.READY = true; }, 1500);
+</script></body></html>
