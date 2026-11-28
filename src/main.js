@@ -328,7 +328,7 @@ if (CONFIG.debug.gui) {
 }
 
 // Handy for poking at things from the browser console.
-window.TERRA = { composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 const timer = new THREE.Timer();
@@ -407,7 +407,7 @@ const woodedBiomes = ['pines', 'autumn', 'jungle', 'marsh', 'fungal', 'bamboo', 
 const surroundings = { water: 0, timer: 0 };
 const frameWeights = new Float32Array(BIOME_NAMES.length); // this frame's biome mix, kept separate from the shared scratch array
 
-renderer.setAnimationLoop(() => {
+function frameLoop() {
   timer.update();
   const rawDt = timer.getDelta();
   const dt = Math.min(rawDt, 0.1);
@@ -507,4 +507,5 @@ renderer.setAnimationLoop(() => {
   bloom.strength = bloomCfg.strength;
   if (seaReflection) createSeaReflectionFrame(seaLevel);
   composer.render(dt);
-});
+}
+renderer.setAnimationLoop(frameLoop);
