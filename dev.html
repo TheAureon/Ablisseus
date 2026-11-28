@@ -35,6 +35,14 @@
       }
       #coords.show { opacity: 0.75; }
 
+      /* Performance readout (P): frame rate and how much is drawn each frame. */
+      #perf {
+        position: fixed; right: 0.9rem; top: 0.8rem; font-size: 0.72rem; letter-spacing: 0.04em;
+        font-family: ui-monospace, Menlo, Consolas, monospace; color: #f4efe6; display: none; pointer-events: none;
+        text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: pre; background: rgba(0,0,0,0.25); padding: 0.4rem 0.55rem; border-radius: 4px;
+      }
+      #perf.show { display: block; }
+
       #crosshair {
         position: fixed; top: 50%; left: 50%; width: 4px; height: 4px; border-radius: 50%;
         transform: translate(-50%, -50%); background: #fff; opacity: 0;
@@ -86,10 +94,11 @@
     <div id="overlay" class="loading">
       <h1>TERRA ABLISSEUS</h1>
       <p id="overlay-status">loading…</p>
-      <p class="keys">WASD / arrows to walk · mouse to look · shift to hurry · space to jump · F to fly · M for map · C for coordinates · G for tweak panel</p>
+      <p class="keys">WASD / arrows to walk · mouse to look · shift to hurry · space to jump · F to fly · M for map · C for coordinates · P for performance · G for tweak panel</p>
     </div>
     <div id="crosshair"></div>
     <div id="coords"></div>
+    <div id="perf"></div>
     <div id="biome"></div>
     <div id="map"><div id="map-sheet"><canvas id="map-canvas"></canvas><div id="map-marker"></div></div></div>
     <button id="map-button">MAP</button>

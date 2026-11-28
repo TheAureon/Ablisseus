@@ -17,7 +17,7 @@ import { loadGroundTextures } from './world/groundTextures.js';
 import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
-import { createScatter, createPlacedProps, updateScatter, canopies, SMALL_PLANTS_LAYER } from './world/scatter.js';
+import { createScatter, createPlacedProps, updateScatter, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
 import { placeLandmarks, createLandmarks } from './world/landmarks.js';
 import { createTrails } from './world/trails.js';
 import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, createSeaMask } from './world/river.js';
@@ -106,10 +106,12 @@ const reflectionHidden = [];
 const seaReflection = CONFIG.water.reflections.enabled ? createSeaReflection(renderer, scene, camera, reflectionHidden) : null;
 /** Draws the world mirrored in the sea, when the sea is in view. */
 function createSeaReflectionFrame(level) {
+  treesForMirror(true); // (trees as their pictures only: cheap, and at the mirror's resolution the same)
   seaReflection.update(level, CONFIG.water.reflections.scale);
+  treesForMirror(false);
 }
 const water = createWater(heightTexture, createSeaMask(), seaReflection);
-const scatter = createScatter(templates, trails); // (before the terrain, which shades the ground under the trees)
+const scatter = createScatter(templates, trails, renderer); // (before the terrain, which shades the ground under the trees)
 scene.add(createTerrain(trails.texture, canopies, groundTextures), water, scatter, createLandmarks(templates, landmarks));
 if (tidePools.length) scene.add(createPlacedProps(templates.rockPool, 'rockPool', tidePools, { castShadow: false, drawDistance: 220 }));
 for (const [asset, placements] of Object.entries(trails.props)) {
@@ -220,6 +222,35 @@ addEventListener('keydown', (e) => {
   }
 });
 
+// ── Performance readout (P) ─────────────────────────────────────────────────
+// Frames per second, and how much is drawn per frame across every pass (the
+// view itself, shadows, the sea's reflection, ambient occlusion…).
+const perfText = document.getElementById('perf');
+const perf = { frames: 0, time: 0, worst: 0, triangles: 0, calls: 0 };
+renderer.info.autoReset = false; // (reset once per frame, below, so the totals add up all passes)
+function updatePerf(rawDt) {
+  perf.triangles = renderer.info.render.triangles;
+  perf.calls = renderer.info.render.calls;
+  renderer.info.reset();
+  if (!perfText.classList.contains('show')) return;
+  perf.frames++;
+  perf.time += rawDt;
+  perf.worst = Math.max(perf.worst, rawDt);
+  if (perf.time < 0.5) return;
+  const fps = perf.frames / perf.time;
+  const pixels = renderer.getPixelRatio(); // (the adaptive scale is already folded in)
+  perfText.textContent =
+    `${fps.toFixed(0).padStart(3)} fps   ${((perf.time / perf.frames) * 1000).toFixed(1)} ms (worst ${(perf.worst * 1000).toFixed(0)})\n` +
+    `${(perf.triangles / 1e6).toFixed(2)} M triangles   ${perf.calls} draws\n` +
+    `quality ${CONFIG.render.quality}   resolution ${(pixels * 100).toFixed(0)}%`;
+  perf.frames = 0;
+  perf.time = 0;
+  perf.worst = 0;
+}
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP' && !e.repeat) perfText.classList.toggle('show');
+});
+
 // ── Start / pause ───────────────────────────────────────────────────────────
 overlayStatus.textContent = isTouch ? 'tap to wander' : 'click to wander';
 overlay.classList.remove('loading'); // the world is ready: let the view show through
@@ -284,7 +315,7 @@ if (CONFIG.debug.gui) {
 }
 
 // Handy for poking at things from the browser console.
-window.TERRA = { rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 const timer = new THREE.Timer();
@@ -368,6 +399,7 @@ renderer.setAnimationLoop(() => {
   const rawDt = timer.getDelta();
   const dt = Math.min(rawDt, 0.1);
   adaptResolution(rawDt);
+  updatePerf(rawDt);
   const elapsed = timer.getElapsed();
 
   if (!CONFIG.time.paused && !(title.active && !title.leaving)) live.time = (live.time + dt / CONFIG.time.dayLengthSeconds) % 1;

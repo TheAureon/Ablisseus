@@ -16,6 +16,7 @@
 //   spread   crown width relative to its height (1 = as grown)
 //   aerialRoots  roots hanging from the branches to the ground, as a banyan's
 //   landmark one tree, not scattered: a single variant, no far version
+//   lodScale how soon it switches to lighter versions, relative to trees (small plants: sooner)
 
 import * as THREE from 'three';
 import { Tree } from '@dgreenheck/ez-tree';
@@ -23,8 +24,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from '../atmosphere.js';
 
 export const KINDS = {
-  pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.6 },
-  pineSnow: { preset: 'Pine Medium', height: 9, leaves: '#e8f0ef', bark: '#b9b2aa', density: 1.5 },
+  pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.15, leafSize: 1.2 },
+  pineSnow: { preset: 'Pine Medium', height: 9, leaves: '#e8f0ef', bark: '#b9b2aa', density: 1.1, leafSize: 1.2 },
   tree: { preset: 'Oak Medium', height: 8, leaves: '#d8f0c0' },
   treeAutumn: { preset: 'Oak Medium', height: 8, recolour: '#d9622a', vary: '#b8361e' },
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
@@ -33,7 +34,7 @@ export const KINDS = {
   treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85, glow: 1 },
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
-  bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8' },
+  bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8', density: 0.55, lodScale: 0.35 },
   // Landmarks: one great tree each, at full detail, each shaped as no other tree on the islands.
   // `shape` adjusts EZ-Tree's own options: branch.length/radius/angle/children per level (0 = trunk).
   //
@@ -130,7 +131,9 @@ function toStandard(material, recolour = null, vary = null, glow = 0.4) {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += diffuseColor.rgb * (uAtmoSky * 0.55 + uFogSunColor * 0.6) * uLeafGlow;`,
+          #ifdef USE_FOG
+          totalEmissiveRadiance += diffuseColor.rgb * (uAtmoSky * 0.55 + uFogSunColor * 0.6) * uLeafGlow;
+          #endif`,
         );
     };
     m.customProgramCacheKey = () => `leaf-${recolour}-${vary}-${glow}`;
@@ -149,15 +152,15 @@ function grow(spec, seed, detail) {
     o.branch.force.direction = { x: 0, y: -1, z: 0 };
     o.branch.force.strength = spec.droop;
   }
-  o.leaves.count = Math.round(o.leaves.count * (spec.density ?? 1) * (detail === 'low' ? 0.45 : 1));
+  o.leaves.count = Math.max(1, Math.round(o.leaves.count * (spec.density ?? 1) * (detail === 'low' ? 0.3 : 1)));
   if (spec.leafSize) o.leaves.size *= spec.leafSize;
   if (spec.gnarl) for (const k of Object.keys(o.branch.gnarliness)) o.branch.gnarliness[k] *= spec.gnarl;
   spec.shape?.(o);
   if (detail === 'low') {
     // Far away: fewer sides to the branches, the finest twigs gone, bigger leaf cards in their place.
-    for (const k of Object.keys(o.branch.sections)) o.branch.sections[k] = Math.max(3, Math.round(o.branch.sections[k] * 0.5));
-    for (const k of Object.keys(o.branch.segments)) o.branch.segments[k] = Math.max(3, Math.round(o.branch.segments[k] * 0.6));
-    o.leaves.size *= 1.45;
+    for (const k of Object.keys(o.branch.sections)) o.branch.sections[k] = Math.max(2, Math.round(o.branch.sections[k] * 0.4));
+    for (const k of Object.keys(o.branch.segments)) o.branch.segments[k] = Math.max(3, Math.round(o.branch.segments[k] * 0.5));
+    o.leaves.size *= 1.7;
   }
   tree.generate();
 
@@ -237,7 +240,7 @@ export function growTrees(names = Object.keys(KINDS)) {
   for (const name of names) {
     const spec = KINDS[name];
     if (!spec) continue;
-    out[name] = { variants: [] };
+    out[name] = { variants: [], lodScale: spec.lodScale ?? 1 };
     for (let v = 0; v < (spec.landmark ? 1 : VARIANTS); v++) {
       const seed = 1000 + v * 7919 + name.length * 31;
       const high = spec.stems ? clump(spec, seed) : grow(spec, seed, 'high');

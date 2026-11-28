@@ -43,6 +43,7 @@ This serves `dev.html` (the source page) with live reload while you tweak.
 | Fly (spectator) | `F` to toggle; `Space`/`E` up, `Q` down, `Shift` faster, scroll for speed |
 | Map | `M` |
 | Coordinates | `C` |
+| Performance (frame rate, triangles, draw calls) | `P` |
 | Tweak panel | `G` (press `Esc` first to free the mouse) |
 | Touch | drag left half of screen to walk, right half to look, tap right half to jump |
 

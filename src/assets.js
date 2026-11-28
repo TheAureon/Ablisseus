@@ -134,6 +134,7 @@ export async function loadAssets() {
         wrapper.name = name;
         wrapper.userData.animations = [];
         wrapper.userData.variants = grown[name].variants;
+        wrapper.userData.lodScale = grown[name].lodScale;
         wrapper.add(grown[name].variants[0].high.clone()); // (for sizing: canopy shade, landmarks)
         templates[name] = wrapper;
         return;

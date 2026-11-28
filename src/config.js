@@ -552,13 +552,15 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     // and raises it again when there is headroom.
     adaptive: { enabled: true, targetFps: 55, minScale: 0.55 },
     chunkSize: 110, // props are culled in square chunks this many metres wide
+    detailChunkSize: 30, // full-detail trees and grass are culled in finer chunks, so only those near you are drawn in full
     farDrawDistance: 520, // trees and other props without their own drawDistance stop being drawn beyond this
     drawDistanceScale: 1, // multiplies every scatter layer's drawDistance
     shadows: true,
     shadowMapSize: 2048,
     shadowDistance: 70, // radius around the player that receives shadows
     realisticTrees: true, // grown trees with real bark and leaves (realTrees.js); false = the simple stand-ins
-    treeDetailDistance: 110, // trees beyond this many metres switch to their lighter far version
+    treeDetailDistance: 60, // trees beyond this many metres switch to a lighter version…
+    impostorDistance: 170, // …and beyond this, to a picture of themselves (impostors.js; 0 = never)
     shadowSoftness: 2.5, // how soft shadow edges are (in shadow-map texels)
     // Ambient occlusion: soft contact shadows where things meet (radius in metres; costs some frame rate).
     ao: { enabled: true, radius: 2.5, strength: 0.85, samples: 12 },
@@ -635,12 +637,12 @@ export const QUALITY_PRESETS = {
   },
   medium: {
     water: { reflections: { enabled: false } },
-    render: { treeDetailDistance: 70, ao: { enabled: false }, maxPixelRatio: 1.25, antialias: 2, shadowMapSize: 2048, shadowDistance: 60, drawDistanceScale: 0.85, farDrawDistance: 450, godRays: { enabled: true, samples: 28 } },
+    render: { treeDetailDistance: 35, impostorDistance: 90, ao: { enabled: false }, maxPixelRatio: 1.25, antialias: 2, shadowMapSize: 2048, shadowDistance: 60, drawDistanceScale: 0.85, farDrawDistance: 450, godRays: { enabled: true, samples: 28 } },
     atmosphere: { hillShadows: { steps: 24 }, skyLight: { enabled: true, size: 64 } },
   },
   high: {
     water: { reflections: { enabled: true, scale: 0.35 } },
-    render: { treeDetailDistance: 90, ao: { enabled: true, samples: 8 }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
+    render: { treeDetailDistance: 40, impostorDistance: 100, ao: { enabled: false }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
     atmosphere: { hillShadows: { steps: 40 }, skyLight: { enabled: true, size: 128 } },
   },
   ultra: {
@@ -659,7 +661,8 @@ export const QUALITY_PRESETS = {
       shadowSoftness: 3,
       drawDistanceScale: 1.8,
       farDrawDistance: 900,
-      treeDetailDistance: 220,
+      treeDetailDistance: 100,
+      impostorDistance: 260,
       godRays: { enabled: true, samples: 80 },
       adaptive: { minScale: 0.7 },
     },

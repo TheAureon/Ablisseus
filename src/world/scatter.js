@@ -7,6 +7,7 @@ import { CONFIG } from '../config.js';
 import { applyAtmosphere } from '../atmosphere.js';
 import { heightAt, approxHeightAt, approxSlopeAt } from './terrain.js';
 import { distanceToRiver, tunnelAt } from './river.js';
+import { makeImpostor } from './impostors.js';
 import { noise2, seededRandom, smoothstep } from './noise.js';
 import { approxBiomeWeight, biomeIndex } from './biomes.js';
 import { randomIslandPoint } from './islands.js';
@@ -190,70 +191,105 @@ const chunks = [];
  */
 export const canopies = [];
 
-export function createScatter(templates, trails) {
+/** @param renderer used once, to photograph far-away trees (impostors.js) */
+export function createScatter(templates, trails, renderer = null) {
   const group = new THREE.Group();
   const size = CONFIG.render.chunkSize;
+  const R = CONFIG.render;
+  const impostorCache = new Map();
 
   CONFIG.scatter.forEach((layer, index) => {
     const template = templates[layer.asset];
     if (!template) return console.warn(`[scatter] Unknown asset "${layer.asset}"`);
-    // Realistic trees (realTrees.js) come in several variants, each with a far, lighter version.
+    // Realistic plants (realTrees.js, realGrass.js) come in variants, each in up to three levels of
+    // detail: the full plant close up, a lighter one further off, and a picture of it (an impostor)
+    // in the distance. Each level is drawn only between its own distances.
     const variants = template.userData.variants;
+    const lodScale = template.userData.lodScale ?? 1; // (bushes switch sooner than trees)
     const looks = variants
-      ? variants.map((v) => ({ near: flattenTemplate(v.high, layer), far: flattenTemplate(v.low, layer), lod: v.lodDistance }))
-      : [{ near: flattenTemplate(template, layer), far: null }];
-    const lodDistance = CONFIG.render.treeDetailDistance; // (scaled with the rest in updateScatter)
+      ? variants.map((v) => {
+          if (v.lodDistance) return [{ parts: flattenTemplate(v.high, layer), to: v.lodDistance }, { parts: flattenTemplate(v.low, layer), from: v.lodDistance }]; // grass: two levels
+          const levels = [
+            { parts: flattenTemplate(v.high, layer), to: R.treeDetailDistance * lodScale },
+            { parts: flattenTemplate(v.low, layer), from: R.treeDetailDistance * lodScale, to: renderer && R.impostorDistance ? R.impostorDistance * lodScale : undefined },
+          ];
+          if (renderer && R.impostorDistance) {
+            if (!impostorCache.has(v)) impostorCache.set(v, makeImpostor(renderer, v.low));
+            levels.push({ parts: flattenTemplate(impostorCache.get(v), { castShadow: false }), from: R.impostorDistance * lodScale, impostor: true });
+          }
+          return levels;
+        })
+      : [[{ parts: flattenTemplate(template, layer) }]];
 
     // Tall shadow-casting props (trees) leave shade on the ground beneath them.
     const box = new THREE.Box3().setFromObject(template);
     const canopy = layer.castShadow && box.max.y > 2.5 ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5 : 0;
 
-    const cells = new Map();
-    for (const item of placeLayer(layer, index, trails)) {
+    const items = placeLayer(layer, index, trails);
+    for (const item of items) {
       if (canopy) canopies.push({ x: item.x, z: item.z, r: canopy * Math.hypot(item.matrix.elements[0], item.matrix.elements[1], item.matrix.elements[2]) });
-      const key = Math.floor(item.x / size) + ',' + Math.floor(item.z / size);
-      if (!cells.has(key)) cells.set(key, []);
-      cells.get(key).push(item);
     }
+    const drawDistance = layer.drawDistance ?? R.farDrawDistance;
+    // (each item takes one of the variants, by where it stands)
+    const variantOf = (item) => Math.abs(Math.floor(item.x * 7.13 + item.z * 3.71)) % looks.length;
 
-    for (const [key, items] of cells) {
-      const [cx, cz] = key.split(',').map(Number);
-      const drawDistance = layer.drawDistance ?? CONFIG.render.farDrawDistance;
-      const x = (cx + 0.5) * size;
-      const z = (cz + 0.5) * size;
-      // (each item takes one of the variants, by where it stands)
-      const byLook = looks.map(() => []);
-      for (const item of items) byLook[Math.abs(Math.floor(item.x * 7.13 + item.z * 3.71)) % looks.length].push(item);
-      looks.forEach((look, v) => {
-        if (!byLook[v].length) return;
-        const near = buildInstances(look.near, layer, byLook[v]);
-        near.name = `scatter:${layer.asset}`;
-        const lod = look.lod ?? lodDistance;
-        near.userData = { x, z, count: byLook[v].length, drawDistance: look.far ? Math.min(lod, drawDistance) : drawDistance };
-        chunks.push(near);
-        group.add(near);
-        if (look.far) {
-          const far = buildInstances(look.far, layer, byLook[v]);
-          far.name = `scatter:${layer.asset}:far`;
-          far.userData = { x, z, count: byLook[v].length, drawDistance, nearDistance: lod };
-          chunks.push(far);
-          group.add(far);
-        }
-      });
+    // Each level is cut into its own chunks: small ones for the full-detail plants (so only those
+    // actually close are drawn in full), large ones for the rest (fewer draw calls).
+    const levelCount = Math.max(...looks.map((l) => l.length));
+    for (let l = 0; l < levelCount; l++) {
+      const cell = l === 0 && levelCount > 1 ? R.detailChunkSize : size;
+      const cells = new Map();
+      for (const item of items) {
+        const key = Math.floor(item.x / cell) + ',' + Math.floor(item.z / cell) + ',' + variantOf(item);
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(item);
+      }
+      for (const [key, group_] of cells) {
+        const [cx, cz, v] = key.split(',').map(Number);
+        const level = looks[v][l];
+        if (!level || (level.from ?? 0) >= drawDistance) continue; // (never seen this far)
+        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : layer, group_);
+        chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
+        chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
+        chunks.push(chunk);
+        group.add(chunk);
+      }
     }
   });
   return group;
 }
 
 /** Hides chunks beyond their draw distance. Call once per frame. */
+const lastCamera = new THREE.Vector3();
 export function updateScatter(cameraPosition) {
-  const reach = CONFIG.render.chunkSize * 0.71; // half a chunk's diagonal
+  lastCamera.copy(cameraPosition);
   const scale = CONFIG.render.drawDistanceScale;
   for (const chunk of chunks) {
     const d = chunk.userData;
+    const reach = d.reach ?? CONFIG.render.chunkSize * 0.71; // half a chunk's diagonal
     const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
-    // (a tree's far version takes over where its near one stops: by whole chunks, so it never doubles up)
+    // (each level takes over where the one before stops: by whole chunks, so they never double up)
     chunk.visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+  }
+}
+
+/**
+ * For the sea's mirror view: trees as their impostors only, at every distance (cheap, and at the
+ * mirror's lower resolution indistinguishable). Call with true before drawing it, false after.
+ */
+const mirrorRestore = [];
+export function treesForMirror(on) {
+  if (!on) {
+    for (const [chunk, visible] of mirrorRestore) chunk.visible = visible;
+    mirrorRestore.length = 0;
+    return;
+  }
+  for (const chunk of chunks) {
+    const d = chunk.userData;
+    if (!d.tree) continue;
+    mirrorRestore.push([chunk, chunk.visible]);
+    if (d.impostor) chunk.visible = Math.hypot(d.x - lastCamera.x, d.z - lastCamera.z) - (d.reach ?? CONFIG.render.chunkSize * 0.71) < d.drawDistance * CONFIG.render.drawDistanceScale; // (near ones too)
+    else chunk.visible = false;
   }
 }
 
