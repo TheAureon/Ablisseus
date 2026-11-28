@@ -33,11 +33,61 @@ export const KINDS = {
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
   bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8' },
-  // Landmarks: one great tree each, at full detail.
-  elderTree: { preset: 'Oak Large', height: 22, leaves: '#cfe8b0', density: 1.5, gnarl: 1.8, spread: 1.15, landmark: true },
-  motherBlossom: { preset: 'Oak Large', height: 18, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 2.0, spread: 1.2, landmark: true },
-  silverBirch: { preset: 'Aspen Large', height: 24, recolour: '#7fae4c', vary: '#a2c463', density: 2.6, spread: 1.3, landmark: true },
-  greatBanyan: { preset: 'Oak Large', height: 20, leaves: '#a8d890', density: 1.7, spread: 1.6, gnarl: 1.5, aerialRoots: 70, landmark: true },
+  // Landmarks: one great tree each, at full detail, each shaped as no other tree on the islands.
+  // `shape` adjusts EZ-Tree's own options: branch.length/radius/angle/children per level (0 = trunk).
+  //
+  // The Elder Tree: an ancient oak. A short, massive trunk; huge limbs reaching out almost level
+  // and sagging under their own weight; a broad, low crown far wider than it is tall.
+  elderTree: {
+    preset: 'Oak Large', height: 17, leaves: '#b9d899', density: 1.6, gnarl: 2.6, spread: 1.25, landmark: true,
+    shape: (o) => {
+      o.branch.length[0] = 38;
+      o.branch.radius[0] = 4.6;
+      o.branch.angle[1] = 64;
+      o.branch.length[1] = 34;
+      o.branch.radius[1] = 0.8;
+      o.branch.children[0] = 8;
+      o.branch.start[1] = 0.34;
+      o.branch.force.strength = -0.03;
+    },
+  },
+  // The Mother Blossom: a weeping cherry. Its branches arch up and over, then fall in long
+  // curtains of pink blossom almost to the ground.
+  motherBlossom: {
+    preset: 'Ash Large', height: 15, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#4e3a35', density: 3.2, spread: 1.3, landmark: true,
+    shape: (o) => {
+      o.branch.length[0] = 38;
+      o.branch.angle[1] = 48;
+      o.branch.length[1] = 30;
+      o.branch.angle[2] = 55;
+      o.branch.length[2] = 22;
+      o.branch.children[1] = 6;
+      o.branch.force.strength = -0.065; // (the weep)
+      o.leaves.start = 0.0;
+    },
+  },
+  // The Great Banyan: limbs spreading level far out from the trunk, a flat, wide crown, and a
+  // forest of roots hanging from them — many grown down into the ground as pillars.
+  greatBanyan: {
+    preset: 'Oak Large', height: 15, leaves: '#a8d890', density: 1.9, spread: 1.8, gnarl: 1.6, aerialRoots: 150, pillars: 0.28, landmark: true,
+    shape: (o) => {
+      o.branch.length[0] = 40;
+      o.branch.radius[0] = 4.2;
+      o.branch.angle[1] = 70;
+      o.branch.length[1] = 36;
+      o.branch.children[0] = 10;
+      o.branch.force.strength = 0.0;
+    },
+  },
+  // The Silver Birch: a clump of slender white trunks springing from one root and leaning
+  // apart, their twigs hanging down (as the silver birch's do).
+  silverBirch: {
+    preset: 'Aspen Large', height: 22, recolour: '#7fae4c', vary: '#a2c463', density: 2.8, stems: 5, landmark: true,
+    shape: (o) => {
+      o.branch.force.strength = -0.03;
+      o.branch.angle[2] = 70;
+    },
+  },
 };
 
 const VARIANTS = 3; // different trees of each kind (seeds)
@@ -92,6 +142,7 @@ function grow(spec, seed, detail) {
   o.leaves.count = Math.round(o.leaves.count * (spec.density ?? 1) * (detail === 'low' ? 0.45 : 1));
   if (spec.leafSize) o.leaves.size *= spec.leafSize;
   if (spec.gnarl) for (const k of Object.keys(o.branch.gnarliness)) o.branch.gnarliness[k] *= spec.gnarl;
+  spec.shape?.(o);
   if (detail === 'low') {
     // Far away: fewer sides to the branches, the finest twigs gone, bigger leaf cards in their place.
     for (const k of Object.keys(o.branch.sections)) o.branch.sections[k] = Math.max(3, Math.round(o.branch.sections[k] * 0.5));
@@ -119,6 +170,20 @@ function grow(spec, seed, detail) {
   return group;
 }
 
+/** Several trunks from one root, leaning apart (each grown from its own seed, a little shorter than the last). */
+function clump(spec, seed) {
+  const group = new THREE.Group();
+  for (let k = 0; k < spec.stems; k++) {
+    const stem = grow({ ...spec, height: spec.height * (1 - k * 0.09) }, seed + k * 101, 'high');
+    const a = (k / spec.stems) * Math.PI * 2 + 0.4;
+    const lean = k === 0 ? 0.04 : 0.2 + (k % 2) * 0.1;
+    stem.rotation.set(Math.sin(a) * lean, k * 1.3, -Math.cos(a) * lean);
+    stem.position.set(Math.cos(a) * 0.7 * Math.min(k, 1), 0, Math.sin(a) * 0.7 * Math.min(k, 1));
+    group.add(stem);
+  }
+  return group;
+}
+
 /** A banyan's roots: thin strands hanging from the branches, the oldest grown thick down into the ground. */
 function addAerialRoots(group, spec, seed) {
   const branches = group.children.find((m) => m.material.map && !m.material.alphaTest) ?? group.children[0];
@@ -133,7 +198,7 @@ function addAerialRoots(group, spec, seed) {
     const y = pos.getY(i);
     const z = pos.getZ(i);
     if (y < H * 0.3 || y > H * 0.62 || Math.hypot(x, z) < H * 0.18) continue; // (from the spreading limbs, not the trunk or crown top)
-    const pillar = pieces.length < spec.aerialRoots * 0.15; // (some have reached the ground and thickened into pillars)
+    const pillar = pieces.length < spec.aerialRoots * (spec.pillars ?? 0.15); // (some have reached the ground and thickened into pillars)
     const length = pillar ? y + 0.4 : y * (0.35 + rand() * 0.6);
     const radius = pillar ? 0.18 + rand() * 0.22 : 0.025 + rand() * 0.04;
     const geo = new THREE.CylinderGeometry(radius * 0.8, radius * (pillar ? 1.6 : 1), length, pillar ? 7 : 4, 4);
@@ -165,7 +230,7 @@ export function growTrees(names = Object.keys(KINDS)) {
     out[name] = { variants: [] };
     for (let v = 0; v < (spec.landmark ? 1 : VARIANTS); v++) {
       const seed = 1000 + v * 7919 + name.length * 31;
-      const high = grow(spec, seed, 'high');
+      const high = spec.stems ? clump(spec, seed) : grow(spec, seed, 'high');
       out[name].variants.push({ high, low: spec.landmark ? high : grow(spec, seed, 'low') });
     }
   }
