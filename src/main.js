@@ -349,23 +349,6 @@ function adaptResolution(rawDt) {
   const fps = adaptive.frames / adaptive.seconds;
   adaptive.frames = adaptive.seconds = 0;
 
-  // Safety net: at the lowest resolution and still crawling, step down one quality level (once
-  // every few seconds) and reload, remembering the choice. Never below 'low'.
-  if (fps < 12 && adaptive.scale <= a.minScale + 1e-6) {
-    if ((adaptive.slowSeconds = (adaptive.slowSeconds ?? 0) + 1) >= 4) {
-      const levels = Object.keys(QUALITY_PRESETS);
-      const now = levels.indexOf(CONFIG.render.quality);
-      if (now > 0) {
-        try {
-          localStorage.setItem('terra.quality', levels[now - 1]);
-          sessionStorage.setItem('terra.steppedDown', `${CONFIG.render.quality} → ${levels[now - 1]}`);
-        } catch {}
-        location.reload();
-        return;
-      }
-    }
-  } else adaptive.slowSeconds = 0;
-
   let scale = adaptive.scale;
   if (fps < a.targetFps - 7 && scale > a.minScale) {
     scale = Math.max(a.minScale, scale - 0.15);
@@ -407,19 +390,6 @@ function announce(text) {
   clearTimeout(placeTimer);
   placeTimer = setTimeout(() => placeText.classList.remove('show'), 4500);
 }
-// After an automatic step down (see adaptResolution), say so once.
-try {
-  const stepped = sessionStorage.getItem('terra.steppedDown');
-  if (stepped) {
-    sessionStorage.removeItem('terra.steppedDown');
-    setTimeout(() => {
-      placeText.textContent = `Running slowly: quality lowered (${stepped}). G to change it.`;
-      placeText.classList.add('show');
-      setTimeout(() => placeText.classList.remove('show'), 7000);
-    }, 1500);
-  }
-} catch {}
-
 function announceBiome(index, weights) {
   if (index === currentBiome || weights[index] < 0.7) return;
   const first = currentBiome < 0;

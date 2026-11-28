@@ -113,7 +113,7 @@ export async function loadAssets() {
   const grown = CONFIG.render.realisticTrees ? growTrees(Object.keys(ASSETS).filter((n) => !ASSETS[n].model)) : {};
   // Realistic grass (realGrass.js): assets with a `grass` entry [base colour, tip colour, options].
   if (CONFIG.render.realisticTrees) {
-    for (const [name, def] of Object.entries(ASSETS)) if (def.grass && !def.model) grown[name] = { variants: growGrass(...def.grass) };
+    for (const [name, def] of Object.entries(ASSETS)) if (def.grass && !def.model) grown[name] = { variants: growGrass(def.grass[0], def.grass[1], { ...def.grass[2], lodDistance: CONFIG.render.grassDetailDistance }) };
   }
 
   await Promise.all(
