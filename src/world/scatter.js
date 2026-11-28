@@ -179,6 +179,8 @@ function buildInstances(parts, layer, items) {
 
 /** Render layer of small plants (the main camera sees it, the sea's mirror view doesn't). */
 export const SMALL_PLANTS_LAYER = 1;
+/** Render layer seen only by the sun's shadow camera: lighter stand-ins that cast nearby trees' shadows. */
+export const SHADOW_PROXY_LAYER = 2;
 
 // Props are grouped into square chunks of land. A chunk is skipped entirely
 // when it is off-screen or further away than its layer's drawDistance, which
@@ -248,11 +250,22 @@ export function createScatter(templates, trails, renderer = null) {
         const [cx, cz, v] = key.split(',').map(Number);
         const level = looks[v][l];
         if (!level || (level.from ?? 0) >= drawDistance) continue; // (never seen this far)
-        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : layer, group_);
+        // Full-detail trees cast no shadow themselves: their lighter version stands in for them in the
+        // shadow pass only (soft shadows don't show the difference; it halves the cost of nearby trees).
+        const proxied = l === 0 && looks[v].length === 3 && layer.castShadow && R.lightShadows;
+        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_);
         chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
         chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
         chunks.push(chunk);
         group.add(chunk);
+        if (proxied) {
+          const proxy = buildInstances(looks[v][1].parts, layer, group_);
+          proxy.traverse((m) => m.layers.set(SHADOW_PROXY_LAYER));
+          proxy.name = `scatter:${layer.asset}:shadow`;
+          proxy.userData = { ...chunk.userData, shadowProxy: true };
+          chunks.push(proxy);
+          group.add(proxy);
+        }
       }
     }
   });
