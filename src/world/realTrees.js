@@ -30,7 +30,7 @@ export const KINDS = {
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
   treeBirch: { preset: 'Aspen Large', height: 11, recolour: '#7fae4c', vary: '#a2c463', density: 1.4 },
   // Cherry: a low, spreading crown thick with pale pink blossom, on dark bark.
-  treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85 },
+  treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85, glow: 1 },
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
   bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8' },
@@ -55,7 +55,7 @@ export const KINDS = {
   // The Mother Blossom: a weeping cherry. Its branches arch up and over, then fall in long
   // curtains of pink blossom almost to the ground.
   motherBlossom: {
-    preset: 'Ash Large', height: 15, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#4e3a35', density: 3.2, spread: 1.3, landmark: true,
+    preset: 'Ash Large', height: 15, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#4e3a35', density: 3.2, spread: 1.3, glow: 1, landmark: true,
     shape: (o) => {
       o.branch.length[0] = 38;
       o.branch.angle[1] = 48;
@@ -93,7 +93,7 @@ export const KINDS = {
 
 const VARIANTS = 3; // different trees of each kind (seeds)
 
-function toStandard(material, recolour = null, vary = null) {
+function toStandard(material, recolour = null, vary = null, glow = 0.4) {
   // The game lights everything as physical materials (sky light, fog, shadows): match it.
   const m = new THREE.MeshStandardMaterial({
     map: material.map,
@@ -114,18 +114,26 @@ function toStandard(material, recolour = null, vary = null) {
     m.onBeforeCompile = (shader) => {
       applyAtmosphere(shader); // (a material with its own hook must still take the shared fog and haze)
       shader.uniforms.uLeafA = { value: a };
+      shader.uniforms.uLeafGlow = { value: glow };
       shader.uniforms.uLeafB = { value: b };
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uLeafA;\nuniform vec3 uLeafB;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 uLeafA;\nuniform vec3 uLeafB;\nuniform float uLeafGlow;')
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
           float leafLight = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
           float pick = fract(sin(dot(floor(vMapUv * 3.0 + gl_FragCoord.xy * 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-          diffuseColor.rgb = mix(uLeafA, uLeafB, pick * 0.6) * (0.6 + 0.55 * clamp(leafLight * 4.0, 0.0, 1.0)); // (the photo's shading, kept bright)`,
+          diffuseColor.rgb = mix(uLeafA, uLeafB, pick * 0.6) * (0.7 + 0.5 * clamp(leafLight * 4.0, 0.0, 1.0)); // (the photo's shading, kept bright)`,
+        )
+        // Petals and thin leaves let light through: even in the crown's own shade they glow with
+        // the sky's light (and the sun's, from behind), so blossom never turns dull and dark.
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += diffuseColor.rgb * (uAtmoSky * 0.55 + uFogSunColor * 0.6) * uLeafGlow;`,
         );
     };
-    m.customProgramCacheKey = () => `leaf-${recolour}-${vary}`;
+    m.customProgramCacheKey = () => `leaf-${recolour}-${vary}-${glow}`;
   }
   return m;
 }
@@ -160,7 +168,7 @@ function grow(spec, seed, detail) {
   tree.traverse((child) => {
     if (!child.isMesh) return;
     const isLeaves = child === tree.leavesMesh;
-    const mesh = new THREE.Mesh(child.geometry.clone(), toStandard(child.material, isLeaves ? spec.recolour : null, isLeaves ? spec.vary : null));
+    const mesh = new THREE.Mesh(child.geometry.clone(), toStandard(child.material, isLeaves ? spec.recolour : null, isLeaves ? spec.vary : null, spec.glow ?? 0.4));
     child.updateWorldMatrix(true, false);
     mesh.geometry.applyMatrix4(child.matrixWorld);
     mesh.geometry.scale(s * (spec.spread ?? 1), s, s * (spec.spread ?? 1));
