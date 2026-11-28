@@ -14,9 +14,9 @@ let shared = null;
 function studio(renderer) {
   if (shared) return shared;
   const scene = new THREE.Scene();
-  // Pure ambient light, so the picture holds each surface's own colour (lit evenly, no shading):
-  // for a standard material, ambient light × colour gives back the colour itself.
-  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  // Pure ambient light, so the picture holds each surface's own colour (lit evenly, no shading).
+  // A standard material reflects ambient light × colour / π, so π brings back the colour itself.
+  scene.add(new THREE.AmbientLight(0xffffff, Math.PI));
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
   shared = { scene, camera };
   return shared;
