@@ -839,7 +839,7 @@ export function swellAt(x, z, time) {
  * Its `userData.uniforms` are updated from main.js every frame.
  */
 /** @param riverMask optional texture (from river.js): where rivers run, the sea's surface is not drawn */
-export function createWater(heightTexture, riverMask = null) {
+export function createWater(heightTexture, riverMask = null, reflection = null) {
   const w = CONFIG.water;
 
   // One sheet centred on the camera: finely divided nearby, where the swell is
@@ -873,6 +873,8 @@ export function createWater(heightTexture, riverMask = null) {
     uRiverMask: { value: riverMask ?? new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) },
   };
   uniforms.uRiverMask.value.needsUpdate = true;
+  // Mirror image of the world above (seaReflection.js); without it, the sea reflects only the sky's colour.
+  Object.assign(uniforms, reflection?.uniforms ?? { uReflectMap: { value: null }, uReflectMatrix: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 } });
 
   const material = new THREE.MeshStandardMaterial({ color: w.color, transparent: true, opacity: w.opacity, roughness: 0.16, metalness: 0.1 });
   const waveFunction = /* glsl */ `
@@ -891,7 +893,7 @@ export function createWater(heightTexture, riverMask = null) {
     applyAtmosphere(shader);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${waveFunction}\nuniform float uWaveHeight;\nvarying vec3 vWater;`)
+      .replace('#include <common>', `#include <common>\n${waveFunction}\nuniform float uWaveHeight;\nuniform mat4 uReflectMatrix;\nvarying vec3 vWater;\nvarying vec4 vReflect;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -899,7 +901,8 @@ export function createWater(heightTexture, riverMask = null) {
         // Only the nearby sea is fine enough to move; further out it stays level.
         float near = 1.0 - smoothstep(140.0, 420.0, distance(waterWorld.xz, cameraPosition.xz));
         transformed.y += swell(waterWorld.xz) * uWaveHeight * near;
-        vWater = vec3(waterWorld.x, waterWorld.y + transformed.y, waterWorld.z);`,
+        vWater = vec3(waterWorld.x, waterWorld.y + transformed.y, waterWorld.z);
+        vReflect = uReflectMatrix * vec4(waterWorld.x, waterWorld.y + transformed.y, waterWorld.z, 1.0);`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -919,7 +922,11 @@ export function createWater(heightTexture, riverMask = null) {
         uniform float uReflection;
         uniform float uGlitter;
         uniform sampler2D uRiverMask;
+        uniform sampler2D uReflectMap;
+        uniform float uReflectOn;
+        varying vec4 vReflect;
         float waterFoam = 0.0;
+        float waterDepth = 10.0;
         float seaShown = 1.0;
         ${NOISE_GLSL}
         float wNoise(vec2 p) { return aNoise(p); }
@@ -938,6 +945,7 @@ export function createWater(heightTexture, riverMask = null) {
         // (texel centres sit on the terrain's vertices)
         float ground = mix(uSeabed, texture2D(uHeightMap, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r, inside);
         float depth = vWater.y - ground;
+        waterDepth = depth;
 
         // Shallows: pale and clear enough to see the sand through.
         float shallow = 1.0 - smoothstep(0.0, uShallowDepth, depth);
@@ -971,8 +979,22 @@ export function createWater(heightTexture, riverMask = null) {
       // Seen at a glancing angle, water mirrors the sky; looking straight down, you see into it.
       .replace(
         '#include <opaque_fragment>',
-        `float glance = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0) * uReflection * (1.0 - waterFoam);
-        outgoingLight = mix(outgoingLight, uSkyColor, glance);
+        `// Fresnel (Schlick): water mirrors little looking straight down, nearly everything at a glancing angle.
+        float cosV = max(dot(normal, normalize(vViewPosition)), 0.0);
+        float glance = (0.02 + 0.98 * pow(1.0 - cosV, 5.0)) * uReflection * (1.0 - waterFoam);
+        // What it mirrors: the world above (the mirrored view, shifted by the ripples), or the sky's colour.
+        vec3 mirrored = uSkyColor;
+        if (uReflectOn > 0.5) {
+          vec3 nW = (vec4(normal, 0.0) * viewMatrix).xyz; // (view → world)
+          vec4 ruv = vReflect;
+          ruv.xy += nW.xz * 0.6 * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6);
+          mirrored = texture2DProj(uReflectMap, ruv).rgb;
+        }
+        // Light scattered inside the water: a blue-green glow in thin wave crests, toward the sun.
+        vec3 toSun = normalize((viewMatrix * vec4(uFogSunDir, 0.0)).xyz);
+        float scatter = pow(max(dot(-normalize(vViewPosition), -toSun) * 0.5 + 0.5, 0.0), 3.0) * smoothstep(1.0, 6.0, waterDepth);
+        outgoingLight += vec3(0.05, 0.22, 0.2) * uFogSunColor * scatter * 0.9 * seaShown;
+        outgoingLight = mix(outgoingLight, mirrored, clamp(glance * 1.25, 0.0, 1.0));
         diffuseColor.a = max(diffuseColor.a, glance * seaShown);
         // Glitter: here and there a ripple throws the sun straight back at you.
         vec3 sunView = (viewMatrix * vec4(uFogSunDir, 0.0)).xyz;

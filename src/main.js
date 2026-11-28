@@ -25,6 +25,7 @@ import { createCampfires } from './world/campfire.js';
 import { createHorizon } from './world/horizon.js';
 import { nightGlowMaterials } from './placeholders.js';
 import { createSky } from './world/sky.js';
+import { createSeaReflection } from './world/seaReflection.js';
 import { createMotes } from './world/motes.js';
 import { createPlayer } from './player.js';
 import { createBody } from './body.js';
@@ -100,7 +101,13 @@ const landmarks = placeLandmarks();
 const trails = createTrails(landmarks);
 const heightTexture = createHeightTexture();
 const hillShadows = new HillShadowBaker(renderer, heightTexture);
-const water = createWater(heightTexture, createSeaMask());
+const reflectionHidden = [];
+const seaReflection = CONFIG.water.reflections.enabled ? createSeaReflection(renderer, scene, camera, reflectionHidden) : null;
+/** Draws the world mirrored in the sea, when the sea is in view. */
+function createSeaReflectionFrame(level) {
+  seaReflection.update(level, CONFIG.water.reflections.scale);
+}
+const water = createWater(heightTexture, createSeaMask(), seaReflection);
 const scatter = createScatter(templates, trails); // (before the terrain, which shades the ground under the trees)
 scene.add(createTerrain(trails.texture, canopies, groundTextures), water, scatter, createLandmarks(templates, landmarks));
 if (tidePools.length) scene.add(createPlacedProps(templates.rockPool, 'rockPool', tidePools, { castShadow: false, drawDistance: 220 }));
@@ -134,6 +141,7 @@ player.onStep = (strength, inWater) => {
 };
 const body = createBody(templates.body);
 scene.add(body.object);
+reflectionHidden.push(water, riverWater.object, motes.object, body.object); // (not drawn in the sea's mirror image)
 
 // ── Map ─────────────────────────────────────────────────────────────────────
 const map = createMap({ landmarks, trails });
@@ -451,5 +459,6 @@ renderer.setAnimationLoop(() => {
 
   bloom.enabled = bloomCfg.enabled;
   bloom.strength = bloomCfg.strength;
+  if (seaReflection) createSeaReflectionFrame(seaLevel);
   composer.render(dt);
 });

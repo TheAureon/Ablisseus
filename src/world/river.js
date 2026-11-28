@@ -840,7 +840,8 @@ function waterMaterial(heightTexture, uniforms) {
       )
       .replace(
         '#include <opaque_fragment>',
-        `float glance = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0) * uReflection * (1.0 - waterFoam);
+        `// Fresnel (Schlick), as on the sea: little mirrored looking down, most at a glancing angle.
+        float glance = (0.02 + 0.98 * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 5.0)) * uReflection * (1.0 - waterFoam);
         outgoingLight = mix(outgoingLight, uSkyColor, glance);
         diffuseColor.a = max(diffuseColor.a, glance * vFade);
         // Glitter: here and there a ripple throws the sun straight back at you.

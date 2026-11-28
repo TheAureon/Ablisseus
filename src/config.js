@@ -192,6 +192,8 @@ export const CONFIG = {
     reflection: 0.7, // how strongly the surface mirrors the sky at a glancing angle
     caustics: 0.5, // dancing light on the bottom in the shallows (0 = off)
     glitter: 1, // sparkles of sun on the ripples (0 = off)
+    // The world mirrored in the sea (drawn a second time each frame; scale = its resolution share).
+    reflections: { enabled: true, scale: 0.5 },
     waves: {
       height: 0.16, // metres the swell rises and falls (0 = flat calm)
       length: 34, // metres between crests
@@ -448,7 +450,7 @@ export const CONFIG = {
     //   share: how much of the soft light comes from it rather than a plain sky/ground blend
     //   strength: its brightness; groundBounce: light reflected up from the ground
     skyLight: { enabled: true, share: 0.65, strength: 1.1, groundBounce: 0.95, size: 128, refreshSeconds: 2 },
-    rimLight: 0.55, // sky-coloured light on the edges of things (0 = off)
+    rimLight: 0.2, // sky-coloured light on the edges of things (0 = off)
   },
 
   // ── Trails ────────────────────────────────────────────────────────────────
@@ -510,10 +512,10 @@ export const CONFIG = {
       { t: 0.00, skyTop: '#04050d', skyHorizon: '#141c3a', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0028, stars: 1.0, motes: 1.0, exposure: 1.35},
       { t: 0.21, skyTop: '#0a0d24', skyHorizon: '#2a2c55', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 0.9, exposure: 1.35},
       { t: 0.25, skyTop: '#2a3a78', skyHorizon: '#e58d6e', lightColor: '#ff9e6b', lightIntensity: 0.0,  ambientSky: '#6f6a9a', ambientGround: '#2a2230', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.4, exposure: 1.15},
-      { t: 0.30, skyTop: '#3d6cb8', skyHorizon: '#ffc79a', lightColor: '#ffc592', lightIntensity: 1.8,  ambientSky: '#9bb3d9', ambientGround: '#4a4034', ambientIntensity: 0.8,  fogDensity: 0.0036, stars: 0.0, motes: 0.25, exposure: 1.0 },
-      { t: 0.40, skyTop: '#3a82d4', skyHorizon: '#c4e2f2', lightColor: '#fff3dd', lightIntensity: 3.0,  ambientSky: '#b5d3f0', ambientGround: '#5a5a44', ambientIntensity: 0.9,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 1.0 },
-      { t: 0.60, skyTop: '#3a7fcf', skyHorizon: '#cfe3ea', lightColor: '#fff0d2', lightIntensity: 3.0,  ambientSky: '#b5d0ea', ambientGround: '#5a5a44', ambientIntensity: 0.9,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 1.0 },
-      { t: 0.70, skyTop: '#3f66b0', skyHorizon: '#ffcf9c', lightColor: '#ffbf85', lightIntensity: 2.2,  ambientSky: '#a7b4d6', ambientGround: '#4f4234', ambientIntensity: 0.8,  fogDensity: 0.0030, stars: 0.0, motes: 0.3, exposure: 1.0 },
+      { t: 0.30, skyTop: '#3d6cb8', skyHorizon: '#ffc79a', lightColor: '#ffc592', lightIntensity: 2.6,  ambientSky: '#9bb3d9', ambientGround: '#4a4034', ambientIntensity: 0.62,  fogDensity: 0.0036, stars: 0.0, motes: 0.25, exposure: 0.95 },
+      { t: 0.40, skyTop: '#3a82d4', skyHorizon: '#c4e2f2', lightColor: '#fff3dd', lightIntensity: 4.4,  ambientSky: '#b5d3f0', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
+      { t: 0.60, skyTop: '#3a7fcf', skyHorizon: '#cfe3ea', lightColor: '#fff0d2', lightIntensity: 4.4,  ambientSky: '#b5d0ea', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
+      { t: 0.70, skyTop: '#3f66b0', skyHorizon: '#ffcf9c', lightColor: '#ffbf85', lightIntensity: 3.2,  ambientSky: '#a7b4d6', ambientGround: '#4f4234', ambientIntensity: 0.6,  fogDensity: 0.0030, stars: 0.0, motes: 0.3, exposure: 0.92 },
       { t: 0.75, skyTop: '#2b2f6e', skyHorizon: '#f07a52', lightColor: '#ff8a55', lightIntensity: 0.0,  ambientSky: '#77669a', ambientGround: '#2c2030', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.6, exposure: 1.15},
       { t: 0.80, skyTop: '#0c0f2c', skyHorizon: '#3a2f5c', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 1.0, exposure: 1.35},
       { t: 1.00, skyTop: '#04050d', skyHorizon: '#141c3a', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0028, stars: 1.0, motes: 1.0, exposure: 1.35},
@@ -561,7 +563,7 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     // Ambient occlusion: soft contact shadows where things meet (radius in metres; costs some frame rate).
     ao: { enabled: true, radius: 2.5, strength: 0.85, samples: 12 },
     // Finishing touches applied to the whole picture (1 = unchanged for saturation/contrast, 0 = off for the rest).
-    grade: { enabled: true, saturation: 1.08, contrast: 1.03, vignette: 0.22, warmth: 0.6 },
+    grade: { enabled: true, saturation: 1.0, contrast: 1.04, vignette: 0.16, warmth: 0.4 },
     // Shafts of light from the sun, cut by whatever stands in front of it. Strongest when the sun is low.
     godRays: { enabled: true, strength: 0.55, samples: 44 },
     bloom: { enabled: true, strength: 0.35, radius: 0.7, threshold: 0.9 },
@@ -627,14 +629,17 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
 // remembered by the browser and wins over `render.quality` above.
 export const QUALITY_PRESETS = {
   low: {
+    water: { reflections: { enabled: false } },
     render: { realisticTrees: false, ao: { enabled: false }, maxPixelRatio: 1, antialias: 0, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
     atmosphere: { hillShadows: { steps: 0 }, skyLight: { enabled: false } },
   },
   medium: {
+    water: { reflections: { enabled: false } },
     render: { treeDetailDistance: 70, ao: { enabled: false }, maxPixelRatio: 1.25, antialias: 2, shadowMapSize: 2048, shadowDistance: 60, drawDistanceScale: 0.85, farDrawDistance: 450, godRays: { enabled: true, samples: 28 } },
     atmosphere: { hillShadows: { steps: 24 }, skyLight: { enabled: true, size: 64 } },
   },
   high: {
+    water: { reflections: { enabled: true, scale: 0.35 } },
     render: { treeDetailDistance: 90, ao: { enabled: true, samples: 8 }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
     atmosphere: { hillShadows: { steps: 40 }, skyLight: { enabled: true, size: 128 } },
   },
@@ -644,6 +649,7 @@ export const QUALITY_PRESETS = {
   },
   // Everything at its most detailed: needs a strong graphics card.
   cinematic: {
+    water: { reflections: { enabled: true, scale: 0.75 } },
     render: {
       ao: { enabled: true, samples: 24, radius: 3 },
       maxPixelRatio: 2,

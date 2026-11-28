@@ -190,7 +190,7 @@ export function createScatter(templates, trails) {
     // Realistic trees (realTrees.js) come in several variants, each with a far, lighter version.
     const variants = template.userData.variants;
     const looks = variants
-      ? variants.map((v) => ({ near: flattenTemplate(v.high, layer), far: flattenTemplate(v.low, layer) }))
+      ? variants.map((v) => ({ near: flattenTemplate(v.high, layer), far: flattenTemplate(v.low, layer), lod: v.lodDistance }))
       : [{ near: flattenTemplate(template, layer), far: null }];
     const lodDistance = CONFIG.render.treeDetailDistance; // (scaled with the rest in updateScatter)
 
@@ -218,13 +218,14 @@ export function createScatter(templates, trails) {
         if (!byLook[v].length) return;
         const near = buildInstances(look.near, layer, byLook[v]);
         near.name = `scatter:${layer.asset}`;
-        near.userData = { x, z, count: byLook[v].length, drawDistance: look.far ? Math.min(lodDistance, drawDistance) : drawDistance };
+        const lod = look.lod ?? lodDistance;
+        near.userData = { x, z, count: byLook[v].length, drawDistance: look.far ? Math.min(lod, drawDistance) : drawDistance };
         chunks.push(near);
         group.add(near);
         if (look.far) {
           const far = buildInstances(look.far, layer, byLook[v]);
           far.name = `scatter:${layer.asset}:far`;
-          far.userData = { x, z, count: byLook[v].length, drawDistance, nearDistance: lodDistance };
+          far.userData = { x, z, count: byLook[v].length, drawDistance, nearDistance: lod };
           chunks.push(far);
           group.add(far);
         }

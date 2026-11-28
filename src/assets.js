@@ -23,12 +23,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as placeholders from './placeholders.js';
 import { CONFIG } from './config.js';
 import { growTrees } from './world/realTrees.js';
+import { growGrass } from './world/realGrass.js';
 
 export const ASSETS = {
   pine:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.pine },
   tree:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.tree },
   rock:   { model: 'models/rock_moss_b.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rock },
-  grass:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.grass },
+  grass:  { model: null, grass: ['#3f6a2e', '#b4c878'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.grass },
   flower: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.flower },
 
   // Biome variants — until you give them their own models they are recoloured placeholders.
@@ -40,16 +41,16 @@ export const ASSETS = {
   bush:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bush },
   rockSand:    { model: 'models/rock_coast_a.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
   rockSnow:    { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
-  grassDark:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#33583a', '#6f9a5a') },
-  grassDry:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#9a7f3a', '#e3c873') },
-  grassPale:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#6f9f6a', '#cfe6b0') },
+  grassDark:   { model: null, grass: ['#29472c', '#76a05e'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#33583a', '#6f9a5a') },
+  grassDry:    { model: null, grass: ['#7f6a34', '#e0c886', { height: 0.5, seeds: 2 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#9a7f3a', '#e3c873') },
+  grassPale:   { model: null, grass: ['#5b8a56', '#d3e6b4'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#6f9f6a', '#cfe6b0') },
   flowerPink:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.flower('#ffd3e6', '#ff7fb5') },
 
   // The Far Isle's own plants and rocks
   palm:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.palm },
   treeJungle:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#2f7a45', '#4f3d2c') },
   fern:        { model: 'models/fern.glb', fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.fern },
-  lavender:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#5d7a45', '#a78be0') },
+  lavender:    { model: null, grass: ['#4d6a3c', '#9d86d6', { height: 0.5, seeds: 3 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#5d7a45', '#a78be0') },
   heather:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#9a6fb5') },
   basalt:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.basalt },
   rockAsh:     { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#3a3636') },
@@ -110,6 +111,10 @@ export async function loadAssets() {
   const templates = {};
   // Realistic trees and bushes, grown at load (see realTrees.js), unless a model file is given.
   const grown = CONFIG.render.realisticTrees ? growTrees(Object.keys(ASSETS).filter((n) => !ASSETS[n].model)) : {};
+  // Realistic grass (realGrass.js): assets with a `grass` entry [base colour, tip colour, options].
+  if (CONFIG.render.realisticTrees) {
+    for (const [name, def] of Object.entries(ASSETS)) if (def.grass && !def.model) grown[name] = { variants: growGrass(...def.grass) };
+  }
 
   await Promise.all(
     Object.entries(ASSETS).map(async ([name, def]) => {
