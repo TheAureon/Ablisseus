@@ -187,7 +187,12 @@ export function createScatter(templates, trails) {
   CONFIG.scatter.forEach((layer, index) => {
     const template = templates[layer.asset];
     if (!template) return console.warn(`[scatter] Unknown asset "${layer.asset}"`);
-    const parts = flattenTemplate(template, layer); // shared by every chunk of the layer
+    // Realistic trees (realTrees.js) come in several variants, each with a far, lighter version.
+    const variants = template.userData.variants;
+    const looks = variants
+      ? variants.map((v) => ({ near: flattenTemplate(v.high, layer), far: flattenTemplate(v.low, layer) }))
+      : [{ near: flattenTemplate(template, layer), far: null }];
+    const lodDistance = CONFIG.render.treeDetailDistance; // (scaled with the rest in updateScatter)
 
     // Tall shadow-casting props (trees) leave shade on the ground beneath them.
     const box = new THREE.Box3().setFromObject(template);
@@ -203,11 +208,27 @@ export function createScatter(templates, trails) {
 
     for (const [key, items] of cells) {
       const [cx, cz] = key.split(',').map(Number);
-      const chunk = buildInstances(parts, layer, items);
-      chunk.name = `scatter:${layer.asset}`;
-      chunk.userData = { x: (cx + 0.5) * size, z: (cz + 0.5) * size, count: items.length, drawDistance: layer.drawDistance ?? CONFIG.render.farDrawDistance };
-      chunks.push(chunk);
-      group.add(chunk);
+      const drawDistance = layer.drawDistance ?? CONFIG.render.farDrawDistance;
+      const x = (cx + 0.5) * size;
+      const z = (cz + 0.5) * size;
+      // (each item takes one of the variants, by where it stands)
+      const byLook = looks.map(() => []);
+      for (const item of items) byLook[Math.abs(Math.floor(item.x * 7.13 + item.z * 3.71)) % looks.length].push(item);
+      looks.forEach((look, v) => {
+        if (!byLook[v].length) return;
+        const near = buildInstances(look.near, layer, byLook[v]);
+        near.name = `scatter:${layer.asset}`;
+        near.userData = { x, z, count: byLook[v].length, drawDistance: look.far ? Math.min(lodDistance, drawDistance) : drawDistance };
+        chunks.push(near);
+        group.add(near);
+        if (look.far) {
+          const far = buildInstances(look.far, layer, byLook[v]);
+          far.name = `scatter:${layer.asset}:far`;
+          far.userData = { x, z, count: byLook[v].length, drawDistance, nearDistance: lodDistance };
+          chunks.push(far);
+          group.add(far);
+        }
+      });
     }
   });
   return group;
@@ -219,7 +240,9 @@ export function updateScatter(cameraPosition) {
   const scale = CONFIG.render.drawDistanceScale;
   for (const chunk of chunks) {
     const d = chunk.userData;
-    chunk.visible = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z) - reach < d.drawDistance * scale;
+    const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
+    // (a tree's far version takes over where its near one stops: by whole chunks, so it never doubles up)
+    chunk.visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
   }
 }
 

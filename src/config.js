@@ -538,7 +538,7 @@ export const CONFIG = {
 
   // ── Rendering ─────────────────────────────────────────────────────────────
   render: {
-    // One switch for the expensive settings: 'low', 'medium', 'high', 'ultra', or
+    // One switch for the expensive settings: 'low', 'medium', 'high', 'ultra', 'cinematic', or
     // 'custom' to use the values below exactly as written. (Each preset is listed
     // in QUALITY_PRESETS at the bottom of this file.) Changeable in the G panel.
     quality: 'ultra',
@@ -555,6 +555,8 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     shadows: true,
     shadowMapSize: 2048,
     shadowDistance: 70, // radius around the player that receives shadows
+    realisticTrees: true, // grown trees with real bark and leaves (realTrees.js); false = the simple stand-ins
+    treeDetailDistance: 110, // trees beyond this many metres switch to their lighter far version
     shadowSoftness: 2.5, // how soft shadow edges are (in shadow-map texels)
     // Ambient occlusion: soft contact shadows where things meet (radius in metres; costs some frame rate).
     ao: { enabled: true, radius: 2.5, strength: 0.85, samples: 12 },
@@ -625,20 +627,37 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
 // remembered by the browser and wins over `render.quality` above.
 export const QUALITY_PRESETS = {
   low: {
-    render: { ao: { enabled: false }, maxPixelRatio: 1, antialias: 0, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
+    render: { realisticTrees: false, ao: { enabled: false }, maxPixelRatio: 1, antialias: 0, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
     atmosphere: { hillShadows: { steps: 0 }, skyLight: { enabled: false } },
   },
   medium: {
-    render: { ao: { enabled: false }, maxPixelRatio: 1.25, antialias: 2, shadowMapSize: 2048, shadowDistance: 60, drawDistanceScale: 0.85, farDrawDistance: 450, godRays: { enabled: true, samples: 28 } },
+    render: { treeDetailDistance: 70, ao: { enabled: false }, maxPixelRatio: 1.25, antialias: 2, shadowMapSize: 2048, shadowDistance: 60, drawDistanceScale: 0.85, farDrawDistance: 450, godRays: { enabled: true, samples: 28 } },
     atmosphere: { hillShadows: { steps: 24 }, skyLight: { enabled: true, size: 64 } },
   },
   high: {
-    render: { ao: { enabled: true, samples: 8 }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
+    render: { treeDetailDistance: 90, ao: { enabled: true, samples: 8 }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
     atmosphere: { hillShadows: { steps: 40 }, skyLight: { enabled: true, size: 128 } },
   },
   ultra: {
     render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
     atmosphere: { hillShadows: { steps: 64, reach: 480 }, skyLight: { enabled: true, size: 256 } },
+  },
+  // Everything at its most detailed: needs a strong graphics card.
+  cinematic: {
+    render: {
+      ao: { enabled: true, samples: 24, radius: 3 },
+      maxPixelRatio: 2,
+      antialias: 4,
+      shadowMapSize: 8192,
+      shadowDistance: 160,
+      shadowSoftness: 3,
+      drawDistanceScale: 1.8,
+      farDrawDistance: 900,
+      treeDetailDistance: 220,
+      godRays: { enabled: true, samples: 80 },
+      adaptive: { minScale: 0.7 },
+    },
+    atmosphere: { hillShadows: { steps: 96, reach: 640 }, skyLight: { enabled: true, size: 256 } },
   },
 };
 

@@ -6,6 +6,9 @@
 //    2. Set `model` below, e.g.   pine: { model: 'models/pine.glb', ... }
 //
 //  While `model` is null (or fails to load) the placeholder shape is used.
+//  (Models only load when the game is served over http, e.g. `npm run dev`;
+//  opened by double-click, the placeholders stand in.)
+//    fit      – scale the model to this many metres across (optional)
 //  Models should have their origin at ground level, Y up.
 //    scale    – uniform size multiplier applied to the model
 //    yOffset  – raise/lower it (metres, after scaling)
@@ -18,11 +21,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as placeholders from './placeholders.js';
+import { CONFIG } from './config.js';
+import { growTrees } from './world/realTrees.js';
 
 export const ASSETS = {
   pine:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.pine },
   tree:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.tree },
-  rock:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rock },
+  rock:   { model: 'models/rock_moss_b.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rock },
   grass:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.grass },
   flower: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.flower },
 
@@ -33,8 +38,8 @@ export const ASSETS = {
   treeBlossom: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#f3b3cf', '#5a4038') },
   cactus:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.cactus },
   bush:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bush },
-  rockSand:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
-  rockSnow:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
+  rockSand:    { model: 'models/rock_coast_a.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
+  rockSnow:    { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
   grassDark:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#33583a', '#6f9a5a') },
   grassDry:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#9a7f3a', '#e3c873') },
   grassPale:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#6f9f6a', '#cfe6b0') },
@@ -43,11 +48,11 @@ export const ASSETS = {
   // The Far Isle's own plants and rocks
   palm:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.palm },
   treeJungle:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#2f7a45', '#4f3d2c') },
-  fern:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.fern },
+  fern:        { model: 'models/fern.glb', fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.fern },
   lavender:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#5d7a45', '#a78be0') },
   heather:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#9a6fb5') },
   basalt:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.basalt },
-  rockAsh:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#3a3636') },
+  rockAsh:     { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#3a3636') },
   emberBush:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#b5432e') },
   reed:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.reed },
   willow:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#9fb86a', '#5c5040') },
@@ -55,11 +60,11 @@ export const ASSETS = {
 
   // The small islands' plants and rocks
   crystal:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.crystal },
-  rockSlate:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#45424f') },
+  rockSlate:    { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#45424f') },
   mushroom:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.mushroom },
   mushroomTall: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.mushroomTall },
   hoodoo:       { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rockSpire('#b05a3a') },
-  rockRed:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#a8553a') },
+  rockRed:      { model: 'models/boulder_red_a.glb', fit: 2.0, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#a8553a') },
   bamboo:       { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bamboo },
   treeBirch:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#e3bf4a', '#e8e4da') },
   coral:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.coral },
@@ -82,10 +87,10 @@ export const ASSETS = {
   drownedStones:{ model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.stoneCircle('#5d6a63', '#4f7a52') },
 
   // Shoreline
-  driftwood:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.driftwood },
+  driftwood:    { model: 'models/dead_trunk.glb', fit: 2.6, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.driftwood },
   starfish:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.starfish },
-  pebble:       { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#9b958c') },
-  riverRock:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#6b6a64') }, // boulders in and along rivers
+  pebble:       { model: 'models/pebble.glb', fit: 0.45, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#9b958c') },
+  riverRock:    { model: 'models/rock_a.glb', fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#6b6a64') }, // boulders in and along rivers
   rockPool:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rockPool }, // a tide pool; placed on rock shelves, see CONFIG.tidePools
 
   // Trail furniture (placed automatically along the paths, see CONFIG.trails)
@@ -103,6 +108,8 @@ export const ASSETS = {
 export async function loadAssets() {
   const loader = new GLTFLoader();
   const templates = {};
+  // Realistic trees and bushes, grown at load (see realTrees.js), unless a model file is given.
+  const grown = CONFIG.render.realisticTrees ? growTrees(Object.keys(ASSETS).filter((n) => !ASSETS[n].model)) : {};
 
   await Promise.all(
     Object.entries(ASSETS).map(async ([name, def]) => {
@@ -117,8 +124,26 @@ export async function loadAssets() {
           console.warn(`[assets] Could not load "${def.model}" for "${name}" — using placeholder.`, err);
         }
       }
-      if (!object) object = def.placeholder();
+      if (!object && grown[name]) {
+        const wrapper = new THREE.Group();
+        wrapper.name = name;
+        wrapper.userData.animations = [];
+        wrapper.userData.variants = grown[name].variants;
+        wrapper.add(grown[name].variants[0].high.clone()); // (for sizing: canopy shade, landmarks)
+        templates[name] = wrapper;
+        return;
+      }
+      if (!object) {
+        object = def.placeholder();
+        object.userData.isPlaceholder = true;
+      }
 
+      // `fit`: scale a model so it is this many metres across (matching the stand-in it replaces).
+      if (def.fit && def.model && object !== null && !object.userData.isPlaceholder) {
+        const box = new THREE.Box3().setFromObject(object);
+        const across = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+        if (across > 0) object.scale.multiplyScalar(def.fit / across);
+      }
       object.scale.multiplyScalar(def.scale ?? 1);
       object.rotation.set(...(def.rotation ?? [0, 0, 0]));
       object.position.y += def.yOffset ?? 0;

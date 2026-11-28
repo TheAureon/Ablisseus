@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Model preview</title>
+    <style>
+      body { margin: 0; background: #9fb6c8; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <!-- Shows the given models side by side (npm run dev, then /tools/preview.html?m=fir,rock_moss_a). -->
+    <script type="module">
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+      const names = (new URLSearchParams(location.search).get('m') ?? 'fir').split(',');
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#9fb6c8');
+      scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.6;
+      const sun = new THREE.DirectionalLight('#fff4e0', 2.6);
+      sun.position.set(30, 50, 20);
+      sun.castShadow = true;
+      sun.shadow.mapSize.setScalar(2048);
+      Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30 });
+      scene.add(sun);
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#6b6a4a' }));
+      ground.receiveShadow = true;
+      scene.add(ground);
+      const loader = new GLTFLoader();
+      const loaded = await Promise.all(names.map((n) => loader.loadAsync(`/models/${n}.glb`).then((g) => g.scene).catch(() => null)));
+      let x = 0;
+      let tallest = 1;
+      const boxes = loaded.map((obj) => (obj ? new THREE.Box3().setFromObject(obj) : null));
+      const widths = boxes.map((b) => (b ? Math.max(b.max.x - b.min.x, 1) : 1));
+      const total = widths.reduce((a, b) => a + b * 1.2, 0);
+      x = -total / 2;
+      loaded.forEach((obj, i) => {
+        if (!obj) return;
+        obj.traverse((c) => c.isMesh && ((c.castShadow = true), (c.receiveShadow = true)));
+        obj.position.x = x + widths[i] * 0.6;
+        x += widths[i] * 1.2;
+        tallest = Math.max(tallest, boxes[i].max.y);
+        scene.add(obj);
+      });
+      const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 1000);
+      const span = Math.max(total, tallest * 1.6);
+      camera.position.set(0, tallest * 0.55, span * 1.25);
+      camera.lookAt(0, tallest * 0.45, 0);
+      renderer.render(scene, camera);
+      window.READY = true;
+    </script>
+  </body>
+</html>
