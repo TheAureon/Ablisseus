@@ -136,7 +136,10 @@ export function flattenTemplate(template, layer = {}) {
   const byMaterial = new Map();
   template.traverse((child) => {
     if (!child.isMesh) return;
-    const geometry = (child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone()).applyMatrix4(child.matrixWorld);
+    // Keep shared corners shared (an index): the same triangles, but each corner is processed once
+    // instead of once per triangle that uses it. Pieces without one get a plain index, so all merge.
+    const geometry = child.geometry.clone().applyMatrix4(child.matrixWorld);
+    if (!geometry.index) geometry.setIndex([...Array(geometry.attributes.position.count).keys()]);
     if (!byMaterial.has(child.material)) byMaterial.set(child.material, []);
     byMaterial.get(child.material).push(geometry);
   });
