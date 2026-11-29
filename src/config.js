@@ -661,6 +661,13 @@ export const QUALITY_PRESETS = {
     render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, treeDetailDistance: 70, impostorDistance: 220, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
     atmosphere: { hillShadows: { steps: 64, reach: 480 }, skyLight: { enabled: true, size: 256 } },
   },
+  // Cinematic's ground, grass, lighting, shadows, water and effects, with Low's simple stand-in trees
+  // instead of the grown, realistic ones (the trees are most of what a frame costs).
+  classic: {
+    water: { reflections: { enabled: true, scale: 0.5 } },
+    render: { realisticTrees: false, realisticGrass: true, ao: { enabled: true, samples: 16, radius: 3 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 120, shadowSoftness: 3, drawDistanceScale: 1.5, farDrawDistance: 800, godRays: { enabled: true, samples: 80 } },
+    atmosphere: { hillShadows: { steps: 96, reach: 640 }, skyLight: { enabled: true, size: 256 } },
+  },
   // Everything at its most detailed: needs a strong graphics card.
   cinematic: {
     water: { reflections: { enabled: true, scale: 0.5 } },
