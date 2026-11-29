@@ -359,7 +359,7 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: c.flatShading });
   groundMaterial = material;
   // Ground is matte: only a little of the shared sky-coloured rim light (see atmosphere.js).
-  material.defines = { ATMO_RIM_SCALE: CONFIG.terrain.surface.rim.toFixed(3) };
+  material.defines = { ATMO_RIM_SCALE: CONFIG.terrain.surface.rim.toFixed(3), ATMO_PER_VERTEX: '' }; // (cloud shadows and mist per corner: atmosphere.js)
   if (ground) material.defines.GROUND_TEX = 1; // photographic ground textures (groundTextures.js)
   // Without trails there is still a (blank) mask, so the shader is the same either way.
   const pathMap = pathTexture ?? new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);

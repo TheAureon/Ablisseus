@@ -60,16 +60,56 @@ export function applyAtmosphere(shader) {
 // Every material without its own onBeforeCompile gets the values automatically.
 THREE.Material.prototype.onBeforeCompile = applyAtmosphere;
 
+// Cloud shadows and mist patches change over hundreds of metres, so a material whose triangles are
+// small (the ground, grass, trees: define ATMO_PER_VERTEX) works them out once per corner instead of
+// once per pixel, and the pixels in between blend them, exactly as smooth. The noise behind them is the
+// costliest part of the shared shading, and grass and leaves cover most of the screen many times over.
+const ATMO_SHADING = /* glsl */ `
+  uniform float uAtmoTime;
+  uniform float uAtmoCloudCover;
+  uniform float uAtmoCloudShadow;
+  uniform float uAtmoMist;
+  float atmoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float atmoNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(atmoHash(i), atmoHash(i + vec2(1.0, 0.0)), f.x), mix(atmoHash(i + vec2(0.0, 1.0)), atmoHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  // How much direct light reaches this point through the drifting clouds (1 = full sun).
+  float atmoCloudAt(vec3 world) {
+    if (uAtmoCloudShadow <= 0.0) return 1.0;
+    // The same slow drift as the clouds in the sky, laid over the ground.
+    vec2 uv = world.xz * 0.0022 + vec2(uAtmoTime * 0.004, uAtmoTime * 0.0016);
+    float density = atmoNoise(uv) * 0.5 + atmoNoise(uv * 2.03 + 17.0) * 0.3 + atmoNoise(uv * 4.1 + 31.0) * 0.2;
+    float shade = smoothstep(1.0 - uAtmoCloudCover - 0.08, 1.0 - uAtmoCloudCover + 0.22, density * 1.15);
+    return 1.0 - shade * uAtmoCloudShadow;
+  }
+  // Mist drifts in patches: how much thicker (or thinner) than usual along this line of sight.
+  float atmoMistAt(vec3 view, float depth) {
+    if (uAtmoMist <= 0.0) return 1.0;
+    vec3 fogDir = normalize(transpose(mat3(viewMatrix)) * view);
+    vec2 fogMid = (cameraPosition + fogDir * min(depth * 0.5, 240.0)).xz;
+    float mistPatch = atmoNoise(fogMid * 0.009 + uAtmoTime * vec2(0.005, 0.003)) * 0.65 + atmoNoise(fogMid * 0.023 - uAtmoTime * 0.004) * 0.35;
+    return mix(1.0, 0.35 + 1.4 * mistPatch, uAtmoMist);
+  }`;
+
 THREE.ShaderChunk.fog_pars_vertex = /* glsl */ `
 #ifdef USE_FOG
   varying float vFogDepth;
   varying vec3 vFogView;
+  #ifdef ATMO_PER_VERTEX
+    varying vec2 vAtmo; // (cloud light, mist)
+    ${ATMO_SHADING}
+  #endif
 #endif`;
 
 THREE.ShaderChunk.fog_vertex = /* glsl */ `
 #ifdef USE_FOG
   vFogDepth = - mvPosition.z;
   vFogView = mvPosition.xyz;
+  #ifdef ATMO_PER_VERTEX
+    vAtmo = vec2(atmoCloudAt(cameraPosition + transpose(mat3(viewMatrix)) * mvPosition.xyz), atmoMistAt(mvPosition.xyz, vFogDepth));
+  #endif
 #endif`;
 
 THREE.ShaderChunk.fog_pars_fragment = /* glsl */ `
@@ -88,21 +128,19 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */ `
     uniform float fogFar;
   #endif
 
-  uniform float uAtmoTime;
   uniform vec3 uAtmoSky;
   uniform float uAtmoRim;
-  uniform float uAtmoCloudCover;
-  uniform float uAtmoCloudShadow;
-  float atmoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float atmoNoise(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p);
-    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return mix(mix(atmoHash(i), atmoHash(i + vec2(1.0, 0.0)), f.x), mix(atmoHash(i + vec2(0.0, 1.0)), atmoHash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
-  // How much direct light reaches this point through the drifting clouds (1 = full sun).
+  #ifdef ATMO_PER_VERTEX
+    varying vec2 vAtmo;
+    uniform float uAtmoTime;
+    uniform float uAtmoCloudCover;
+    uniform float uAtmoCloudShadow;
+    uniform float uAtmoMist;
+  #else
+    ${ATMO_SHADING}
+  #endif
   uniform vec3 uAtmoSkyTop;
   uniform vec3 uAtmoSkyHorizon;
-  uniform float uAtmoMist;
   vec3 atmoWorldPosition() { return cameraPosition + transpose(mat3(viewMatrix)) * vFogView; }
 
   // How much direct light reaches this point past the hills between it and the sun (1 = all of it).
@@ -124,13 +162,11 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */ `
   #endif
 
   float atmoCloudLight() {
-    if (uAtmoCloudShadow <= 0.0) return 1.0;
-    vec3 world = atmoWorldPosition();
-    // The same slow drift as the clouds in the sky, laid over the ground.
-    vec2 uv = world.xz * 0.0022 + vec2(uAtmoTime * 0.004, uAtmoTime * 0.0016);
-    float density = atmoNoise(uv) * 0.5 + atmoNoise(uv * 2.03 + 17.0) * 0.3 + atmoNoise(uv * 4.1 + 31.0) * 0.2;
-    float shade = smoothstep(1.0 - uAtmoCloudCover - 0.08, 1.0 - uAtmoCloudCover + 0.22, density * 1.15);
-    return 1.0 - shade * uAtmoCloudShadow;
+    #ifdef ATMO_PER_VERTEX
+      return vAtmo.x;
+    #else
+      return atmoCloudAt(atmoWorldPosition());
+    #endif
   }
 #endif`;
 
@@ -143,12 +179,11 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     float fogAir = mix(uFogFloor, 1.0, exp(-max(fogMeanHeight, 0.0) * uFogFalloff));
     float fogAmount = fogDensity * fogAir * vFogDepth;
     // Mist drifts in patches: thicker here, thinner there, slowly moving.
-    if (uAtmoMist > 0.0) {
-      vec3 fogDir = normalize(transpose(mat3(viewMatrix)) * vFogView);
-      vec2 fogMid = (cameraPosition + fogDir * min(vFogDepth * 0.5, 240.0)).xz;
-      float mistPatch = atmoNoise(fogMid * 0.009 + uAtmoTime * vec2(0.005, 0.003)) * 0.65 + atmoNoise(fogMid * 0.023 - uAtmoTime * 0.004) * 0.35;
-      fogAmount *= mix(1.0, 0.35 + 1.4 * mistPatch, uAtmoMist);
-    }
+    #ifdef ATMO_PER_VERTEX
+      fogAmount *= vAtmo.y;
+    #else
+      fogAmount *= atmoMistAt(vFogView, vFogDepth);
+    #endif
     float fogFactor = 1.0 - exp(-fogAmount * fogAmount);
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
