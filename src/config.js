@@ -548,9 +548,10 @@ export const CONFIG = {
     fov: 65,
 maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = faster)
     antialias: 4, // MSAA samples: 0, 2 or 4
-    // Automatically lowers the rendering resolution when the frame rate drops,
-    // and raises it again when there is headroom.
-    adaptive: { enabled: true, targetFps: 55, minScale: 0.55 },
+    // Automatically lowers the rendering resolution when the frame rate drops, and raises it
+    // again when there is headroom. Off: a lower resolution makes the picture pixelated.
+    // (Can be switched on in the G panel: "auto resolution".)
+    adaptive: { enabled: false, targetFps: 55, minScale: 0.55 },
     chunkSize: 110, // props are culled in square chunks this many metres wide
     detailChunkSize: 30, // full-detail trees and grass are culled in finer chunks, so only those near you are drawn in full
     farDrawDistance: 520, // trees and other props without their own drawDistance stop being drawn beyond this
