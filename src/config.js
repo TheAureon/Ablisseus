@@ -638,6 +638,14 @@ export const QUALITY_PRESETS = {
     render: { realisticTrees: false, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
     atmosphere: { hillShadows: { steps: 0 }, skyLight: { enabled: false } },
   },
+  // Laptops with built-in graphics (e.g. Intel Iris) on a sharp screen: every pixel drawn (no lowered
+  // resolution), realistic trees, lighter work everywhere else. Edge smoothing at 2 samples instead of 4,
+  // shorter shadow reach and grass detail, nearer far-tree pictures, a little less draw distance.
+  laptop: {
+    water: { reflections: { enabled: false } },
+    render: { treeDetailDistance: 20, impostorDistance: 55, grassDetailDistance: 12, ao: { enabled: false }, maxPixelRatio: 2, antialias: 2, shadowMapSize: 1024, shadowDistance: 35, drawDistanceScale: 0.7, farDrawDistance: 380, godRays: { enabled: false }, bloom: { enabled: false } },
+    atmosphere: { hillShadows: { steps: 20 }, skyLight: { enabled: true, size: 64, refreshSeconds: 4 } },
+  },
   medium: {
     water: { reflections: { enabled: false } },
     // (tuned for laptops with built-in graphics: realistic trees, but light on everything that fills the screen)
