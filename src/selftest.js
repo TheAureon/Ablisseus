@@ -43,11 +43,25 @@ export function createSelfTest(h) {
   const test = { variants, lines: [], running: false, run };
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   /** Average milliseconds per frame over the next few frames, after letting things settle. */
+  // (the middle frame time, so one slow frame can't skew it; and switching shadows or edge smoothing
+  // makes the browser rebuild shaders or images, a pause of up to seconds: wait until frames are steady)
   async function time(frames = 6, settle = 3) {
-    for (let i = 0; i < settle; i++) await frame();
-    const t0 = performance.now();
-    for (let i = 0; i < frames; i++) await frame();
-    return (performance.now() - t0) / frames;
+    let last = performance.now();
+    const step = async () => {
+      await frame();
+      const now = performance.now();
+      const ms = now - last;
+      last = now;
+      return ms;
+    };
+    for (let i = 0; i < settle; i++) await step();
+    let a = await step();
+    let b = await step();
+    for (let i = 0; i < 20 && Math.abs(a - b) > 0.25 * Math.min(a, b); i++) [a, b] = [b, await step()];
+    const times = [];
+    for (let i = 0; i < frames; i++) times.push(await step());
+    times.sort((a, b) => a - b);
+    return times[Math.floor(frames / 2)];
   }
 
   async function run() {
@@ -65,7 +79,7 @@ export function createSelfTest(h) {
         const ms = await time();
         v.off();
         rows.push([v.name, base - ms]);
-        await time(1, 2); // (back to normal before the next)
+        await time(1, 3); // (back to normal before the next)
       }
       test.lines = [`self-test: ${base.toFixed(0)} ms per frame with everything on. Each costs:`];
       for (const [name, saved] of rows.sort((a, b) => b[1] - a[1])) test.lines.push(`  ${name.padEnd(28)} ${saved >= 0 ? '' : '−'}${Math.abs(saved).toFixed(0).padStart(4)} ms`);

@@ -140,6 +140,7 @@ function createSeaReflectionFrame(level) {
   treesForMirror(false);
 }
 const water = createWater(heightTexture, createSeaMask(), seaReflection);
+seaReflection?.watch(water); // (the mirror view is drawn only while some of the sea is on screen)
 const scatter = createScatter(templates, trails, renderer); // (before the terrain, which shades the ground under the trees)
 scene.add(createTerrain(trails.texture, canopies, groundTextures), water, scatter, createLandmarks(templates, landmarks));
 if (tidePools.length) scene.add(createPlacedProps(templates.rockPool, 'rockPool', tidePools, { castShadow: false, drawDistance: 220 }));

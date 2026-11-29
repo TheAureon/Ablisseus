@@ -284,16 +284,43 @@ export class GodRaysPass extends Pass {
     super();
     const G = CONFIG.render.godRays;
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    // First, the light that gives off shafts (bright sky near the sun) is picked out into a small
+    // image, a quarter of the picture's width and height; the shafts are then traced through that.
+    // Tracing through the full picture read dozens of scattered spots of a big image for every pixel,
+    // which on built-in graphics cost more than everything else on screen. The shafts are long, soft
+    // streaks, so they come out the same.
+    this.light = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.quad = new FullScreenQuad();
     const vertexShader = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-    this.rays = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
-      defines: { SAMPLES: G.samples },
+    this.pick = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
       vertexShader,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse;
+        uniform vec2 uTexel;
         uniform vec2 uSun;
         uniform float uAspect;
+        varying vec2 vUv;
+        // Only the bright sky close around the sun gives off shafts; everything else blocks them.
+        vec3 light(vec2 uv) {
+          vec3 c = texture2D(tDiffuse, uv).rgb;
+          vec2 away = (uv - uSun) * vec2(uAspect, 1.0);
+          float nearSun = 1.0 - smoothstep(0.05, 0.42, length(away));
+          float bright = smoothstep(0.75, 1.9, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+          return min(c, vec3(6.0)) * bright * nearSun;
+        }
+        void main() {
+          // (four smoothed looks cover the 4 x 4 picture pixels this one stands for)
+          gl_FragColor = vec4((light(vUv + uTexel * vec2(-1.0, -1.0)) + light(vUv + uTexel * vec2(1.0, -1.0)) + light(vUv + uTexel * vec2(-1.0, 1.0)) + light(vUv + uTexel * vec2(1.0, 1.0))) * 0.25, 1.0);
+        }`,
+    });
+    this.rays = new THREE.ShaderMaterial({
+      uniforms: { tLight: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) } },
+      defines: { SAMPLES: G.samples },
+      vertexShader,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tLight;
+        uniform vec2 uSun;
         varying vec2 vUv;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         void main() {
@@ -303,12 +330,7 @@ export class GodRaysPass extends Pass {
           float weight = 1.0;
           for (int i = 0; i < SAMPLES; i++) {
             uv += step;
-            vec3 c = texture2D(tDiffuse, uv).rgb;
-            // Only the bright sky close around the sun gives off shafts; everything else blocks them.
-            vec2 away = (uv - uSun) * vec2(uAspect, 1.0);
-            float nearSun = 1.0 - smoothstep(0.05, 0.42, length(away));
-            float bright = smoothstep(0.75, 1.9, dot(c, vec3(0.2126, 0.7152, 0.0722)));
-            sum += min(c, vec3(6.0)) * bright * nearSun * weight;
+            sum += texture2D(tLight, uv).rgb * weight;
             weight *= 0.965;
           }
           gl_FragColor = vec4(sum / float(SAMPLES), 1.0);
@@ -333,17 +355,25 @@ export class GodRaysPass extends Pass {
   /** Aims the shafts. `sun` is the sun's position on screen (0..1 each way); `strength` 0 turns them off. */
   aim(sunX, sunY, strength, aspect) {
     this.rays.uniforms.uSun.value.set(sunX, sunY);
-    this.rays.uniforms.uAspect.value = aspect;
+    this.pick.uniforms.uSun.value.set(sunX, sunY);
+    this.pick.uniforms.uAspect.value = aspect;
     this.strength = strength;
     this.enabled = strength > 0.003;
   }
 
   setSize(width, height) {
     this.target.setSize(Math.max(1, Math.ceil(width / 2)), Math.max(1, Math.ceil(height / 2)));
+    this.light.setSize(Math.max(1, Math.ceil(width / 4)), Math.max(1, Math.ceil(height / 4)));
+    this.pick.uniforms.uTexel.value.set(1 / Math.max(1, width), 1 / Math.max(1, height));
   }
 
   render(renderer, writeBuffer, readBuffer) {
-    this.rays.uniforms.tDiffuse.value = readBuffer.texture;
+    this.pick.uniforms.tDiffuse.value = readBuffer.texture;
+    this.quad.material = this.pick;
+    renderer.setRenderTarget(this.light);
+    this.quad.render(renderer);
+
+    this.rays.uniforms.tLight.value = this.light.texture;
     this.quad.material = this.rays;
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
