@@ -546,7 +546,7 @@ export const CONFIG = {
     quality: 'ultra',
     toneMapping: 'neutral', // 'neutral' (truest colours), 'aces' (punchier, warmer) or 'agx' (softest)
     fov: 65,
-maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = faster)
+maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness on most; lower values look pixelated)
     antialias: 4, // MSAA samples: 0, 2 or 4
     // Automatically lowers the rendering resolution when the frame rate drops, and raises it
     // again when there is headroom. Off: a lower resolution makes the picture pixelated.
@@ -635,22 +635,22 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
 export const QUALITY_PRESETS = {
   low: {
     water: { reflections: { enabled: false } },
-    render: { realisticTrees: false, ao: { enabled: false }, maxPixelRatio: 1, antialias: 0, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
+    render: { realisticTrees: false, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 1024, shadowDistance: 45, drawDistanceScale: 0.65, farDrawDistance: 380, godRays: { enabled: false }, adaptive: { minScale: 0.5 } },
     atmosphere: { hillShadows: { steps: 0 }, skyLight: { enabled: false } },
   },
   medium: {
     water: { reflections: { enabled: false } },
     // (tuned for laptops with built-in graphics: realistic trees, but light on everything that fills the screen)
-    render: { treeDetailDistance: 22, impostorDistance: 60, grassDetailDistance: 15, ao: { enabled: false }, maxPixelRatio: 1, antialias: 0, shadowMapSize: 1024, shadowDistance: 40, drawDistanceScale: 0.8, farDrawDistance: 420, godRays: { enabled: false }, bloom: { enabled: false } },
+    render: { treeDetailDistance: 22, impostorDistance: 60, grassDetailDistance: 15, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 1024, shadowDistance: 40, drawDistanceScale: 0.8, farDrawDistance: 420, godRays: { enabled: false }, bloom: { enabled: false } },
     atmosphere: { hillShadows: { steps: 24 }, skyLight: { enabled: true, size: 64 } },
   },
   high: {
     water: { reflections: { enabled: true, scale: 0.35 } },
-    render: { treeDetailDistance: 40, impostorDistance: 100, grassDetailDistance: 25, ao: { enabled: false }, maxPixelRatio: 1.5, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
+    render: { treeDetailDistance: 40, impostorDistance: 100, grassDetailDistance: 25, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 2048, shadowDistance: 70, drawDistanceScale: 1, farDrawDistance: 520, godRays: { enabled: true, samples: 44 } },
     atmosphere: { hillShadows: { steps: 40 }, skyLight: { enabled: true, size: 128 } },
   },
   ultra: {
-    render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
+    render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, treeDetailDistance: 70, impostorDistance: 220, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
     atmosphere: { hillShadows: { steps: 64, reach: 480 }, skyLight: { enabled: true, size: 256 } },
   },
   // Everything at its most detailed: needs a strong graphics card.
