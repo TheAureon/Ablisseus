@@ -60,9 +60,10 @@ camera.layers.enable(SMALL_PLANTS_LAYER);
 
 // ── Post-processing (bloom) ─────────────────────────────────────────────────
 const bloomCfg = CONFIG.render.bloom;
+// (with ambient occlusion on, the picture keeps its depth too: see below)
 const composer = new EffectComposer(
   renderer,
-  new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: CONFIG.render.antialias }),
+  new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: CONFIG.render.antialias, depthTexture: CONFIG.render.ao.enabled ? new THREE.DepthTexture(1, 1) : null }),
 );
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
@@ -75,6 +76,20 @@ if (CONFIG.render.ao.enabled) {
   ao.updateGtaoMaterial({ radius: CONFIG.render.ao.radius, distanceExponent: 1.5, thickness: 2, scale: 1, samples: CONFIG.render.ao.samples });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = CONFIG.render.ao.strength;
+  // Ambient occlusion reads the depth of the picture just drawn, instead of drawing the whole
+  // world over again for itself (which on its own it does, at the cost of a second full view).
+  // Its surface directions come from that depth too, so leaves and swaying grass shade exactly
+  // as they were drawn (its own redraw ignored their cut-out shapes and the wind).
+  ao.setGBuffer(composer.readBuffer.depthTexture);
+  const aoRender = ao.render.bind(ao);
+  ao.render = (renderer_, writeBuffer, readBuffer, ...rest) => {
+    const depth = readBuffer.depthTexture; // (the composer's two buffers take turns holding the picture)
+    if (ao.depthTexture !== depth) {
+      ao.depthTexture = depth;
+      for (const m of [ao.gtaoMaterial, ao.pdMaterial, ao.depthRenderMaterial]) m.uniforms.tDepth.value = depth;
+    }
+    aoRender(renderer_, writeBuffer, readBuffer, ...rest);
+  };
   composer.addPass(ao);
 }
 const godRays = new GodRaysPass();
