@@ -162,6 +162,9 @@ function buildInstances(parts, layer, items) {
   const tint = new THREE.Color();
 
   for (const part of parts) {
+    // Cut-out leaves (and the pictures of far trees) get smooth edges: with antialiasing on, each
+    // edge pixel is partly covered instead of all-or-nothing, so leaves don't look jagged or pixelated.
+    if (part.material.alphaTest > 0 && CONFIG.render.antialias > 0) part.material.alphaToCoverage = true;
     const inst = new THREE.InstancedMesh(part.geometry, part.material, items.length);
     items.forEach((item, i) => {
       inst.setMatrixAt(i, item.matrix);
