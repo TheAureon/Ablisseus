@@ -95,7 +95,8 @@ addEventListener('resize', () => {
 
 // ── World ───────────────────────────────────────────────────────────────────
 const live = { time: CONFIG.title.time ?? CONFIG.time.start, fog: 1, tidePhase: -0.9 }; // values the tweak panel changes at runtime
-const adaptive = { scale: 1, frames: 0, seconds: 0, goodSeconds: 0, patience: 4, warmup: 3, steppedUp: false }; // resolution auto-scaling state
+document.addEventListener('visibilitychange', () => (adaptive.resumed = true));
+const adaptive = { resumed: false, scale: 1, frames: 0, seconds: 0, goodSeconds: 0, patience: 4, warmup: 3, steppedUp: false }; // resolution auto-scaling state
 
 const [templates, groundTextures] = await Promise.all([loadAssets(), loadGroundTextures()]);
 
@@ -369,7 +370,9 @@ const sunOnScreen = new THREE.Vector3();
 // step up makes the next attempt wait longer, so it settles instead of hunting.
 function adaptResolution(rawDt) {
   const a = CONFIG.render.adaptive;
-  if (!a.enabled || document.hidden || rawDt > 2) return; // ignore the pause after switching tabs
+  if (!a.enabled || document.hidden) return;
+  // (skip the one long gap after coming back to the tab; a slow frame is still a frame)
+  if (adaptive.resumed) return void (adaptive.resumed = false);
   if (adaptive.warmup > 0) return void (adaptive.warmup -= rawDt);
   adaptive.frames++;
   adaptive.seconds += rawDt;
@@ -377,9 +380,14 @@ function adaptResolution(rawDt) {
   const fps = adaptive.frames / adaptive.seconds;
   adaptive.frames = adaptive.seconds = 0;
 
+  // The lowest it goes, as a share of the full resolution: minScale of one pixel per screen point
+  // (on a Retina screen, whose full resolution is two per point, that is half as far again).
+  const floor = a.minScale / basePixelRatio;
   let scale = adaptive.scale;
-  if (fps < a.targetFps - 7 && scale > a.minScale) {
-    scale = Math.max(a.minScale, scale - 0.15);
+  if (fps < a.targetFps - 7 && scale > floor) {
+    // Far too slow: bigger steps, so it recovers in seconds rather than a minute.
+    const step = fps < a.targetFps * 0.4 ? 0.3 : 0.15;
+    scale = Math.max(floor, scale - step);
     if (adaptive.steppedUp) adaptive.patience = Math.min(60, adaptive.patience * 2);
     adaptive.steppedUp = false;
     adaptive.goodSeconds = 0;

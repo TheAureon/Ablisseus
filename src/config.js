@@ -550,7 +550,7 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     antialias: 4, // MSAA samples: 0, 2 or 4
     // Automatically lowers the rendering resolution when the frame rate drops,
     // and raises it again when there is headroom.
-    adaptive: { enabled: true, targetFps: 55, minScale: 0.55 },
+    adaptive: { enabled: true, targetFps: 55, minScale: 0.55 }, // minScale: lowest pixels per screen point
     chunkSize: 110, // props are culled in square chunks this many metres wide
     detailChunkSize: 30, // full-detail trees and grass are culled in finer chunks, so only those near you are drawn in full
     farDrawDistance: 520, // trees and other props without their own drawDistance stop being drawn beyond this
@@ -561,8 +561,8 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     realisticTrees: true, // grown trees with real bark and leaves (realTrees.js); false = the simple stand-ins
     treeDetailDistance: 60, // trees beyond this many metres switch to a lighter version…
     impostorDistance: 170, // …and beyond this, to a picture of themselves (impostors.js; 0 = never)
-    leafPrepass: false, // nearby trees' leaves: note the nearest leaf first, then shade only that. Looks identical; less shading but
-    //   twice the leaf positioning: faster only where shading is the bottleneck. Try it: ?leafPrepass=1
+    leafPrepass: false, // nearby trees' leaves: note the nearest leaf first, then shade only that. Leave off: slower on the
+    //   software renderer, no faster on an Intel Iris Mac, and there it makes dense crowns see-through (depth mismatch).
     shadowCache: true, // reuse the shadow map while nothing that affects it has changed (identical, much cheaper when still)
     lightShadows: false, // true: nearby trees' shadows come from their lighter version (faster; crowns a little flatter)
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
