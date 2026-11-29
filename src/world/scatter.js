@@ -256,6 +256,7 @@ export function createScatter(templates, trails, renderer = null) {
         const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_);
         chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
         chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
+        noteCasters(chunk);
         chunks.push(chunk);
         group.add(chunk);
         if (proxied) {
@@ -263,6 +264,7 @@ export function createScatter(templates, trails, renderer = null) {
           proxy.traverse((m) => m.layers.set(SHADOW_PROXY_LAYER));
           proxy.name = `scatter:${layer.asset}:shadow`;
           proxy.userData = { ...chunk.userData, shadowProxy: true };
+          noteCasters(proxy);
           chunks.push(proxy);
           group.add(proxy);
         }
@@ -270,6 +272,26 @@ export function createScatter(templates, trails, renderer = null) {
     }
   });
   return group;
+}
+
+/** Notes, for updateShadowCasters, which of a chunk's meshes cast shadows, how high it reaches and how wide its props are. */
+function noteCasters(chunk) {
+  const d = chunk.userData;
+  const casts = chunk.children.filter((m) => m.castShadow);
+  if (!casts.length) return;
+  let top = -Infinity;
+  let spread = 0;
+  for (const mesh of casts) {
+    mesh.computeBoundingBox();
+    top = Math.max(top, mesh.boundingBox.max.y);
+    mesh.geometry.computeBoundingBox();
+    const g = mesh.geometry.boundingBox;
+    // (widest prop, at the largest scale in the chunk)
+    let scale = 0;
+    for (let i = 0; i < mesh.count; i++) scale = Math.max(scale, Math.hypot(mesh.instanceMatrix.array[i * 16], mesh.instanceMatrix.array[i * 16 + 1], mesh.instanceMatrix.array[i * 16 + 2]));
+    spread = Math.max(spread, Math.max(-g.min.x, g.max.x, -g.min.z, g.max.z) * scale);
+  }
+  Object.assign(d, { casts, top, spread, reach: d.reach ?? CONFIG.render.chunkSize * 0.71, castingNow: true });
 }
 
 /** Hides chunks beyond their draw distance. Call once per frame. */
@@ -283,6 +305,41 @@ export function updateScatter(cameraPosition) {
     const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
     // (each level takes over where the one before stops: by whole chunks, so they never double up)
     chunk.visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+  }
+}
+
+/**
+ * Shadow draw distance: props only cast a shadow when it can fall within shadowDistance of you.
+ * The sun's shadow box is square, and tilted with the sun, so on its own it reaches about twice
+ * as far along the sun's direction (and draws every tree there into the shadow map) as across
+ * it. Each chunk's shadow is followed from its trees away from the sun, as long as the tallest
+ * of them could throw it, and kept only if it can reach the circle around you.
+ * Call once per frame, after the sky has moved the sun. @param lightDir toward the sun (or moon)
+ */
+export function updateShadowCasters(focus, lightDir) {
+  const R = CONFIG.render.shadowDistance;
+  const flat = Math.hypot(lightDir.x, lightDir.z);
+  const tanElevation = lightDir.y / Math.max(flat, 1e-6);
+  // Away from the sun, along the ground.
+  const ax = flat > 1e-6 ? -lightDir.x / flat : 0;
+  const az = flat > 1e-6 ? -lightDir.z / flat : 0;
+  const ground = Math.min(CONFIG.water.level, focus.y) - 2; // (the lowest anything that receives a shadow could be)
+  for (const chunk of chunks) {
+    const d = chunk.userData;
+    if (!d.casts) continue;
+    let near = true;
+    if (tanElevation > 0.02) {
+      // The shadow runs from the chunk's centre for up to `length` metres away from the sun.
+      const length = Math.min(2000, Math.max(0, d.top - ground) / tanElevation);
+      const px = focus.x - d.x;
+      const pz = focus.z - d.z;
+      const t = Math.min(length, Math.max(0, px * ax + pz * az));
+      near = Math.hypot(px - ax * t, pz - az * t) < R + d.reach + d.spread;
+    }
+    if (near !== d.castingNow) {
+      d.castingNow = near;
+      for (const mesh of d.casts) mesh.castShadow = near;
+    }
   }
 }
 
@@ -333,6 +390,7 @@ export function createPlacedProps(template, name, placements, options = {}) {
     const chunk = buildInstances(parts, layer, items);
     chunk.name = `prop:${name}`;
     chunk.userData = { x: (cx + 0.5) * size, z: (cz + 0.5) * size, count: items.length, drawDistance: options.drawDistance ?? Infinity };
+    noteCasters(chunk);
     chunks.push(chunk);
     group.add(chunk);
   }

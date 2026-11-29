@@ -17,7 +17,7 @@ import { loadGroundTextures } from './world/groundTextures.js';
 import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
-import { createScatter, createPlacedProps, updateScatter, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
+import { createScatter, createPlacedProps, updateScatter, updateShadowCasters, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
 import { placeLandmarks, createLandmarks } from './world/landmarks.js';
 import { createTrails } from './world/trails.js';
 import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, createSeaMask } from './world/river.js';
@@ -49,6 +49,10 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = { neutral: THREE.NeutralToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping }[CONFIG.render.toneMapping] ?? THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// The sun's shadows are drawn once per frame, just before the main view (see the frame loop).
+// Left automatic, they are redrawn by every pass that draws the world: ambient occlusion
+// draws it a second time, which would draw every shadow twice for the same picture.
+renderer.shadowMap.autoUpdate = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.render.fov, innerWidth / innerHeight, 0.1, 12000);
@@ -457,6 +461,7 @@ function frameLoop() {
   });
 
   sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt });
+  if (CONFIG.render.shadows) updateShadowCasters(camera.position, sky.lightDir);
   horizon.update(sky.state, sky.lightDir);
 
   // Tell every shader what the light is doing.
@@ -506,6 +511,7 @@ function frameLoop() {
   bloom.enabled = bloomCfg.enabled;
   bloom.strength = bloomCfg.strength;
   if (seaReflection) createSeaReflectionFrame(seaLevel);
+  renderer.shadowMap.needsUpdate = CONFIG.render.shadows; // (once, by the main view's pass; see the renderer setup)
   composer.render(dt);
 }
 renderer.setAnimationLoop(frameLoop);
