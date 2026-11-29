@@ -565,7 +565,8 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     leafPrepass: false, // nearby trees' leaves: note the nearest leaf first, then shade only that. Leave off: slower on the
     //   software renderer, no faster on an Intel Iris Mac, and there it makes dense crowns see-through (depth mismatch).
     shadowCache: true, // bake the sun's shadows and reuse them until they would change (see main.js); false = redraw every frame
-    lightShadows: false, // true: nearby trees' shadows come from their lighter version (faster; crowns a little flatter)
+    lightShadows: true, // nearby trees cast their shadows from their lighter version: faster whenever shadows are redrawn
+    //   (walking, the sun moving); crowns very slightly flatter. ?lightShadows=0 to compare.
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
     shadowSoftness: 2.5, // how soft shadow edges are (in shadow-map texels)
     // Ambient occlusion: soft contact shadows where things meet (radius in metres; costs some frame rate).
