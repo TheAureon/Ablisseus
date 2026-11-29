@@ -561,7 +561,8 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     realisticTrees: true, // grown trees with real bark and leaves (realTrees.js); false = the simple stand-ins
     treeDetailDistance: 60, // trees beyond this many metres switch to a lighter version…
     impostorDistance: 170, // …and beyond this, to a picture of themselves (impostors.js; 0 = never)
-    leafPrepass: false, // (being verified) nearby trees' leaves: note the nearest leaf first, then shade only that (identical, less shading)
+    leafPrepass: false, // nearby trees' leaves: note the nearest leaf first, then shade only that. Looks identical; less shading but
+    //   twice the leaf positioning: faster only where shading is the bottleneck. Try it: ?leafPrepass=1
     shadowCache: true, // reuse the shadow map while nothing that affects it has changed (identical, much cheaper when still)
     lightShadows: false, // true: nearby trees' shadows come from their lighter version (faster; crowns a little flatter)
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
@@ -695,3 +696,13 @@ export const QUALITY_PRESETS = {
   };
   merge(CONFIG, preset);
 })();
+
+// Try a setting from the address bar without rebuilding, e.g. index.html?leafPrepass=1 or
+// ?shadowCache=0 (any true/false setting under render).
+try {
+  for (const [key, value] of new URLSearchParams(location.search)) {
+    if (typeof CONFIG.render[key] === 'boolean') CONFIG.render[key] = value === '1' || value === 'true';
+  }
+} catch {
+  // (no address bar: running outside a browser)
+}
