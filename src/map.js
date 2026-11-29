@@ -400,5 +400,8 @@ export function createMap({ landmarks, trails }) {
     marker.style.transform = `translate(-50%, -50%) rotate(${-yaw}rad)`;
   }
 
-  return { toggle: () => setOpen(!open), close: () => setOpen(false), update, get isOpen() { return open; } };
+  /** Paints the map ahead of time (during loading), so opening it for the first time doesn't freeze the game. */
+  const preload = () => painted || paint();
+
+  return { toggle: () => setOpen(!open), close: () => setOpen(false), update, preload, get isOpen() { return open; } };
 }

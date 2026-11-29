@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 
-const PX = 256; // pixels per view (height); the texture holds two views side by side
+const PX = 512; // pixels per view (height); the texture holds two views side by side
 
 let shared = null;
 function studio(renderer) {

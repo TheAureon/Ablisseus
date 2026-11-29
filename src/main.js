@@ -17,7 +17,7 @@ import { loadGroundTextures } from './world/groundTextures.js';
 import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
-import { createScatter, createPlacedProps, updateScatter, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
+import { createScatter, createPlacedProps, updateScatter, updateShadowCasters, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
 import { placeLandmarks, createLandmarks } from './world/landmarks.js';
 import { createTrails } from './world/trails.js';
 import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, createSeaMask } from './world/river.js';
@@ -49,10 +49,13 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = { neutral: THREE.NeutralToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping }[CONFIG.render.toneMapping] ?? THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-// The shadow map is redrawn only when it would come out different: when the shadow area steps (it moves
-// in whole shadow-map pixels, see sky.js), the sun has moved far enough to shift a shadow by up to a
-// third of a pixel, trees come or go, or your body moves. Otherwise last frame's is still exact.
-renderer.shadowMap.autoUpdate = !CONFIG.render.shadowCache;
+// The sun's shadows are never redrawn automatically: left to itself, every pass that draws the world
+// (ambient occlusion's included) would redraw them, drawing every shadow twice for the same picture.
+// With shadowCache, the shadow map is redrawn only when it would come out different: when the shadow area
+// steps (it moves in whole shadow-map pixels, see sky.js), the sun has moved far enough to shift a shadow
+// by up to a third of a pixel, trees come or go, or your body moves. Otherwise last frame's is still exact.
+// Without it, once per frame, just before the main view (see the frame loop).
+renderer.shadowMap.autoUpdate = false;
 const shadowCache = { dirty: true, target: new THREE.Vector3(), dir: new THREE.Vector3(), body: new THREE.Matrix4(), bodyVisible: null };
 
 const scene = new THREE.Scene();
@@ -61,9 +64,10 @@ camera.layers.enable(SMALL_PLANTS_LAYER);
 
 // ── Post-processing (bloom) ─────────────────────────────────────────────────
 const bloomCfg = CONFIG.render.bloom;
+// (with ambient occlusion on, the picture keeps its depth too: see below)
 const composer = new EffectComposer(
   renderer,
-  new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: CONFIG.render.antialias }),
+  new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: CONFIG.render.antialias, depthTexture: CONFIG.render.ao.enabled ? new THREE.DepthTexture(1, 1) : null }),
 );
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
@@ -76,6 +80,20 @@ if (CONFIG.render.ao.enabled) {
   ao.updateGtaoMaterial({ radius: CONFIG.render.ao.radius, distanceExponent: 1.5, thickness: 2, scale: 1, samples: CONFIG.render.ao.samples });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = CONFIG.render.ao.strength;
+  // Ambient occlusion reads the depth of the picture just drawn, instead of drawing the whole
+  // world over again for itself (which on its own it does, at the cost of a second full view).
+  // Its surface directions come from that depth too, so leaves and swaying grass shade exactly
+  // as they were drawn (its own redraw ignored their cut-out shapes and the wind).
+  ao.setGBuffer(composer.readBuffer.depthTexture);
+  const aoRender = ao.render.bind(ao);
+  ao.render = (renderer_, writeBuffer, readBuffer, ...rest) => {
+    const depth = readBuffer.depthTexture; // (the composer's two buffers take turns holding the picture)
+    if (ao.depthTexture !== depth) {
+      ao.depthTexture = depth;
+      for (const m of [ao.gtaoMaterial, ao.pdMaterial, ao.depthRenderMaterial]) m.uniforms.tDepth.value = depth;
+    }
+    aoRender(renderer_, writeBuffer, readBuffer, ...rest);
+  };
   composer.addPass(ao);
 }
 const godRays = new GodRaysPass();
@@ -153,6 +171,7 @@ reflectionHidden.push(water, riverWater.object, motes.object, body.object); // (
 
 // ── Map ─────────────────────────────────────────────────────────────────────
 const map = createMap({ landmarks, trails });
+if (CONFIG.ui.map.enabled) map.preload(); // (painted while loading: the first M press would otherwise stall the game)
 if (CONFIG.ui.map.enabled) {
   addEventListener('keydown', (e) => {
     if (e.code === CONFIG.ui.map.key && !e.repeat && overlay.classList.contains('hidden')) map.toggle();
@@ -369,6 +388,13 @@ const sunOnScreen = new THREE.Vector3();
 // step up makes the next attempt wait longer, so it settles instead of hunting.
 function adaptResolution(rawDt) {
   const a = CONFIG.render.adaptive;
+  if (!a.enabled && adaptive.scale !== 1) {
+    // Switched off (G panel): straight back to full resolution, rather than staying wherever it had got to.
+    adaptive.scale = 1;
+    renderer.setPixelRatio(basePixelRatio);
+    composer.setPixelRatio(basePixelRatio);
+    composer.setSize(innerWidth, innerHeight);
+  }
   if (!a.enabled || document.hidden || rawDt > 2) return; // ignore the pause after switching tabs
   if (adaptive.warmup > 0) return void (adaptive.warmup -= rawDt);
   adaptive.frames++;
@@ -485,6 +511,7 @@ function frameLoop() {
   });
 
   sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt, shadowFocus: player.position });
+  if (CONFIG.render.shadows && updateShadowCasters(player.position, sky.lightDir)) shadowCache.dirty = true;
   updateShadowCache();
   horizon.update(sky.state, sky.lightDir);
 
@@ -535,6 +562,7 @@ function frameLoop() {
   bloom.enabled = bloomCfg.enabled;
   bloom.strength = bloomCfg.strength;
   if (seaReflection) createSeaReflectionFrame(seaLevel);
+  if (!CONFIG.render.shadowCache) renderer.shadowMap.needsUpdate = CONFIG.render.shadows; // (once, by the main view's pass; see the renderer setup)
   composer.render(dt);
 }
 renderer.setAnimationLoop(frameLoop);
