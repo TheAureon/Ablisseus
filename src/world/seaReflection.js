@@ -63,8 +63,12 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     clip.constant = -(level - 0.1);
     const planes = renderer.clippingPlanes;
     const shadows = renderer.shadowMap.autoUpdate;
+    const pending = renderer.shadowMap.needsUpdate;
     renderer.clippingPlanes = [clip];
-    renderer.shadowMap.autoUpdate = false; // (the shadows from the main view will do)
+    // (the shadows from the main view will do; and a pending redraw is left for the main view, which
+    // has every tree in place: this mirror view draws only stand-ins)
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.clear();
@@ -72,6 +76,7 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     renderer.setRenderTarget(before);
     renderer.clippingPlanes = planes;
     renderer.shadowMap.autoUpdate = shadows;
+    renderer.shadowMap.needsUpdate = pending;
     hidden.forEach((o, i) => (o.visible = shown[i]));
     uniforms.uReflectOn.value = 1;
   }

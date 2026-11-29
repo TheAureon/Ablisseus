@@ -136,7 +136,10 @@ export function flattenTemplate(template, layer = {}) {
   const byMaterial = new Map();
   template.traverse((child) => {
     if (!child.isMesh) return;
-    const geometry = (child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone()).applyMatrix4(child.matrixWorld);
+    // Keep shared corners shared (an index): the same triangles, but each corner is processed once
+    // instead of once per triangle that uses it. Pieces without one get a plain index, so all merge.
+    const geometry = child.geometry.clone().applyMatrix4(child.matrixWorld);
+    if (!geometry.index) geometry.setIndex([...Array(geometry.attributes.position.count).keys()]);
     if (!byMaterial.has(child.material)) byMaterial.set(child.material, []);
     byMaterial.get(child.material).push(geometry);
   });
@@ -157,7 +160,33 @@ export function flattenTemplate(template, layer = {}) {
 }
 
 /** One InstancedMesh per part, holding the given items. */
-function buildInstances(parts, layer, items) {
+// Leaf pre-pass materials: one per leaf material, shared by every chunk.
+const prepassOf = new Map();
+const mainOf = new Map();
+/**
+ * For a cut-out leaf material: a depth-only twin (drawn first: notes the nearest leaf at each pixel)
+ * and a main version that shades only where its leaf is that nearest one (depth equal), with no
+ * cut-out test of its own: so each pixel is lit and shaded once instead of once per layer of leaves.
+ */
+function leafPasses(material) {
+  if (!prepassOf.has(material)) {
+    const depth = material.clone();
+    depth.onBeforeCompile = material.onBeforeCompile;
+    depth.customProgramCacheKey = material.customProgramCacheKey;
+    depth.colorWrite = false;
+    prepassOf.set(material, depth);
+    const main = material.clone();
+    main.onBeforeCompile = material.onBeforeCompile;
+    main.customProgramCacheKey = material.customProgramCacheKey;
+    main.depthFunc = THREE.EqualDepth;
+    main.depthWrite = false;
+    main.alphaTest = 0; // (pixels the leaf doesn't cover never matched the depth: no cut-out test needed)
+    mainOf.set(material, main);
+  }
+  return [prepassOf.get(material), mainOf.get(material)];
+}
+
+function buildInstances(parts, layer, items, prepass = false) {
   const group = new THREE.Group();
   const tint = new THREE.Color();
 
@@ -165,7 +194,10 @@ function buildInstances(parts, layer, items) {
     // Cut-out leaves (and the pictures of far trees) get smooth edges: with antialiasing on, each
     // edge pixel is partly covered instead of all-or-nothing, so leaves don't look jagged or pixelated.
     if (part.material.alphaTest > 0 && CONFIG.render.antialias > 0) part.material.alphaToCoverage = true;
-    const inst = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+    const cutout = prepass && part.material.alphaTest > 0;
+    const [depthMaterial, mainMaterial] = cutout ? leafPasses(part.material) : [null, part.material];
+    const inst = new THREE.InstancedMesh(part.geometry, mainMaterial, items.length);
+    if (cutout) inst.renderOrder = 1; // (after the pre-pass)
     items.forEach((item, i) => {
       inst.setMatrixAt(i, item.matrix);
       if (layer.colorJitter) inst.setColorAt(i, tint.setScalar(item.tint));
@@ -176,6 +208,19 @@ function buildInstances(parts, layer, items) {
     // which skips them (see seaReflection.js).
     if (!layer.castShadow && (layer.drawDistance ?? Infinity) <= 200) inst.layers.set(SMALL_PLANTS_LAYER);
     group.add(inst);
+    if (cutout) {
+      // The pre-pass: the same leaves, same placements, depth only.
+      const pre = new THREE.InstancedMesh(part.geometry, depthMaterial, items.length);
+      pre.instanceMatrix = inst.instanceMatrix;
+      // The pre-pass leaves cast the shadows (their material keeps the cut-out test, so shadows keep the
+      // leaves' shapes); the shading pass doesn't.
+      pre.castShadow = inst.castShadow;
+      inst.castShadow = false;
+      pre.receiveShadow = false;
+      pre.renderOrder = 0;
+      pre.layers.mask = inst.layers.mask;
+      group.add(pre);
+    }
   }
   return group;
 }
@@ -256,7 +301,7 @@ export function createScatter(templates, trails, renderer = null) {
         // Full-detail trees cast no shadow themselves: their lighter version stands in for them in the
         // shadow pass only (soft shadows don't show the difference; it halves the cost of nearby trees).
         const proxied = l === 0 && looks[v].length === 3 && layer.castShadow && R.lightShadows;
-        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_);
+        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_, R.leafPrepass && l === 0 && looks[v].length === 3);
         chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
         chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
         noteCasters(chunk);
@@ -294,7 +339,7 @@ function noteCasters(chunk) {
     for (let i = 0; i < mesh.count; i++) scale = Math.max(scale, Math.hypot(mesh.instanceMatrix.array[i * 16], mesh.instanceMatrix.array[i * 16 + 1], mesh.instanceMatrix.array[i * 16 + 2]));
     spread = Math.max(spread, Math.max(-g.min.x, g.max.x, -g.min.z, g.max.z) * scale);
   }
-  Object.assign(d, { casts, top, spread, reach: d.reach ?? CONFIG.render.chunkSize * 0.71, castingNow: true });
+  Object.assign(d, { casts, top, spread, reach: d.reach ?? CONFIG.render.chunkSize * 0.71, castingNow: true, castsShadow: true });
 }
 
 /** Hides chunks beyond their draw distance. Call once per frame. */
@@ -302,13 +347,20 @@ const lastCamera = new THREE.Vector3();
 export function updateScatter(cameraPosition) {
   lastCamera.copy(cameraPosition);
   const scale = CONFIG.render.drawDistanceScale;
+  let changed = false;
   for (const chunk of chunks) {
     const d = chunk.userData;
     const reach = d.reach ?? CONFIG.render.chunkSize * 0.71; // half a chunk's diagonal
     const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
     // (each level takes over where the one before stops: by whole chunks, so they never double up)
-    chunk.visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+    const visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+    if (visible !== chunk.visible) {
+      chunk.userData.castsShadow ??= chunk.children.some((m) => m.castShadow);
+      if (chunk.userData.castsShadow) changed = true;
+    }
+    chunk.visible = visible;
   }
+  return changed; // (true when something that casts a shadow came or went)
 }
 
 /**
@@ -327,6 +379,7 @@ export function updateShadowCasters(focus, lightDir) {
   const ax = flat > 1e-6 ? -lightDir.x / flat : 0;
   const az = flat > 1e-6 ? -lightDir.z / flat : 0;
   const ground = Math.min(CONFIG.water.level, focus.y) - 2; // (the lowest anything that receives a shadow could be)
+  let changed = false;
   for (const chunk of chunks) {
     const d = chunk.userData;
     if (!d.casts) continue;
@@ -342,8 +395,10 @@ export function updateShadowCasters(focus, lightDir) {
     if (near !== d.castingNow) {
       d.castingNow = near;
       for (const mesh of d.casts) mesh.castShadow = near;
+      if (chunk.visible) changed = true;
     }
   }
+  return changed; // (true when a visible chunk started or stopped casting: the shadow map needs redrawing)
 }
 
 /**

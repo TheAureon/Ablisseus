@@ -49,10 +49,14 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = { neutral: THREE.NeutralToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping }[CONFIG.render.toneMapping] ?? THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-// The sun's shadows are drawn once per frame, just before the main view (see the frame loop).
-// Left automatic, they are redrawn by every pass that draws the world: ambient occlusion
-// draws it a second time, which would draw every shadow twice for the same picture.
+// The sun's shadows are never redrawn automatically: left to itself, every pass that draws the world
+// (ambient occlusion's included) would redraw them, drawing every shadow twice for the same picture.
+// With shadowCache, the shadow map is redrawn only when it would come out different: when the shadow area
+// steps (it moves in whole shadow-map pixels, see sky.js), the sun has moved far enough to shift a shadow
+// by up to a third of a pixel, trees come or go, or your body moves. Otherwise last frame's is still exact.
+// Without it, once per frame, just before the main view (see the frame loop).
 renderer.shadowMap.autoUpdate = false;
+const shadowCache = { dirty: true, target: new THREE.Vector3(), dir: new THREE.Vector3(), body: new THREE.Matrix4(), bodyVisible: null };
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.render.fov, innerWidth / innerHeight, 0.1, 12000);
@@ -348,10 +352,33 @@ if (CONFIG.debug.gui) {
 }
 
 // Handy for poking at things from the browser console.
-window.TERRA = { frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+const timer = new THREE.Timer();
+window.TERRA = { shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
-const timer = new THREE.Timer();
+function updateShadowCache() {
+  if (!CONFIG.render.shadowCache || !renderer.shadowMap.enabled) return;
+  const sun = sky.sun;
+  const c = shadowCache;
+  // How far a shadow moves for this much change in the sun's direction: about 40 m (the tallest trees
+  // and cliffs) times the angle. Redraw before it reaches a third of a shadow-map pixel.
+  const texel = (2 * CONFIG.render.shadowDistance) / CONFIG.render.shadowMapSize;
+  const why = (c.why ??= {});
+  if (c.dirty) why.trees = (why.trees ?? 0) + 1;
+  if (c.dir.angleTo(sky.lightDir) * 40 > texel / 3) (c.dirty = true), (why.sun = (why.sun ?? 0) + 1);
+  if (!c.target.equals(sun.target.position)) (c.dirty = true), (why.area = (why.area ?? 0) + 1);
+  body.object.updateMatrixWorld();
+  let bodyMoved = body.object.visible !== c.bodyVisible;
+  if (body.object.visible) body.object.traverse((o) => { if (o.isMesh && !o.matrixWorld.equals(o.userData.shadowSeen ?? (o.userData.shadowSeen = new THREE.Matrix4()))) bodyMoved = true; });
+  if (bodyMoved) (c.dirty = true), (why.body = (why.body ?? 0) + 1);
+  if (!c.dirty) return;
+  renderer.shadowMap.needsUpdate = true;
+  c.dirty = false;
+  c.dir.copy(sky.lightDir);
+  c.target.copy(sun.target.position);
+  c.bodyVisible = body.object.visible;
+  body.object.traverse((o) => o.isMesh && (o.userData.shadowSeen ?? (o.userData.shadowSeen = new THREE.Matrix4())).copy(o.matrixWorld));
+}
 const waterColor = new THREE.Color();
 const sunOnScreen = new THREE.Vector3();
 
@@ -449,7 +476,7 @@ function frameLoop() {
   body.update(dt, player.state);
   map.update(player.position, player.state.yaw);
   updateCoords(dt);
-  updateScatter(camera.position);
+  if (updateScatter(camera.position)) shadowCache.dirty = true;
   // The biome you are standing in tints the air: fog thickness and mote colour.
   const weights = biomeWeights(player.position.x, player.position.z, frameWeights);
   biomeFog += (blend(weights, 'fog', 1) - biomeFog) * Math.min(1, dt * 0.8);
@@ -483,8 +510,9 @@ function frameLoop() {
     awe: Math.max(THREE.MathUtils.smoothstep(altitude, 22, 70), currentLandmark ? 0.8 : 0),
   });
 
-  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt });
-  if (CONFIG.render.shadows) updateShadowCasters(camera.position, sky.lightDir);
+  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt, shadowFocus: player.position });
+  if (CONFIG.render.shadows && updateShadowCasters(player.position, sky.lightDir)) shadowCache.dirty = true;
+  updateShadowCache();
   horizon.update(sky.state, sky.lightDir);
 
   // Tell every shader what the light is doing.
@@ -534,7 +562,7 @@ function frameLoop() {
   bloom.enabled = bloomCfg.enabled;
   bloom.strength = bloomCfg.strength;
   if (seaReflection) createSeaReflectionFrame(seaLevel);
-  renderer.shadowMap.needsUpdate = CONFIG.render.shadows; // (once, by the main view's pass; see the renderer setup)
+  if (!CONFIG.render.shadowCache) renderer.shadowMap.needsUpdate = CONFIG.render.shadows; // (once, by the main view's pass; see the renderer setup)
   composer.render(dt);
 }
 renderer.setAnimationLoop(frameLoop);
