@@ -160,12 +160,41 @@ export function flattenTemplate(template, layer = {}) {
 }
 
 /** One InstancedMesh per part, holding the given items. */
-function buildInstances(parts, layer, items) {
+// Leaf pre-pass materials: one per leaf material, shared by every chunk.
+const prepassOf = new Map();
+const mainOf = new Map();
+/**
+ * For a cut-out leaf material: a depth-only twin (drawn first: notes the nearest leaf at each pixel)
+ * and a main version that shades only where its leaf is that nearest one (depth equal), with no
+ * cut-out test of its own: so each pixel is lit and shaded once instead of once per layer of leaves.
+ */
+function leafPasses(material) {
+  if (!prepassOf.has(material)) {
+    const depth = material.clone();
+    depth.onBeforeCompile = material.onBeforeCompile;
+    depth.customProgramCacheKey = material.customProgramCacheKey;
+    depth.colorWrite = false;
+    prepassOf.set(material, depth);
+    const main = material.clone();
+    main.onBeforeCompile = material.onBeforeCompile;
+    main.customProgramCacheKey = material.customProgramCacheKey;
+    main.depthFunc = THREE.EqualDepth;
+    main.depthWrite = false;
+    main.alphaTest = 0; // (pixels the leaf doesn't cover never matched the depth: no cut-out test needed)
+    mainOf.set(material, main);
+  }
+  return [prepassOf.get(material), mainOf.get(material)];
+}
+
+function buildInstances(parts, layer, items, prepass = false) {
   const group = new THREE.Group();
   const tint = new THREE.Color();
 
   for (const part of parts) {
-    const inst = new THREE.InstancedMesh(part.geometry, part.material, items.length);
+    const cutout = prepass && part.material.alphaTest > 0;
+    const [depthMaterial, mainMaterial] = cutout ? leafPasses(part.material) : [null, part.material];
+    const inst = new THREE.InstancedMesh(part.geometry, mainMaterial, items.length);
+    if (cutout) inst.renderOrder = 1; // (after the pre-pass)
     items.forEach((item, i) => {
       inst.setMatrixAt(i, item.matrix);
       if (layer.colorJitter) inst.setColorAt(i, tint.setScalar(item.tint));
@@ -176,6 +205,19 @@ function buildInstances(parts, layer, items) {
     // which skips them (see seaReflection.js).
     if (!layer.castShadow && (layer.drawDistance ?? Infinity) <= 200) inst.layers.set(SMALL_PLANTS_LAYER);
     group.add(inst);
+    if (cutout) {
+      // The pre-pass: the same leaves, same placements, depth only.
+      const pre = new THREE.InstancedMesh(part.geometry, depthMaterial, items.length);
+      pre.instanceMatrix = inst.instanceMatrix;
+      // The pre-pass leaves cast the shadows (their material keeps the cut-out test, so shadows keep the
+      // leaves' shapes); the shading pass doesn't.
+      pre.castShadow = inst.castShadow;
+      inst.castShadow = false;
+      pre.receiveShadow = false;
+      pre.renderOrder = 0;
+      pre.layers.mask = inst.layers.mask;
+      group.add(pre);
+    }
   }
   return group;
 }
@@ -256,7 +298,7 @@ export function createScatter(templates, trails, renderer = null) {
         // Full-detail trees cast no shadow themselves: their lighter version stands in for them in the
         // shadow pass only (soft shadows don't show the difference; it halves the cost of nearby trees).
         const proxied = l === 0 && looks[v].length === 3 && layer.castShadow && R.lightShadows;
-        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_);
+        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_, R.leafPrepass && l === 0 && looks[v].length === 3);
         chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
         chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
         chunks.push(chunk);

@@ -561,6 +561,7 @@ maxPixelRatio: 1.5, // sharpness cap on high-density screens (2 = sharper, 1 = f
     realisticTrees: true, // grown trees with real bark and leaves (realTrees.js); false = the simple stand-ins
     treeDetailDistance: 60, // trees beyond this many metres switch to a lighter version…
     impostorDistance: 170, // …and beyond this, to a picture of themselves (impostors.js; 0 = never)
+    leafPrepass: false, // (being verified) nearby trees' leaves: note the nearest leaf first, then shade only that (identical, less shading)
     shadowCache: true, // reuse the shadow map while nothing that affects it has changed (identical, much cheaper when still)
     lightShadows: false, // true: nearby trees' shadows come from their lighter version (faster; crowns a little flatter)
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
