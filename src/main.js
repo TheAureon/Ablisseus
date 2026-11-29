@@ -26,6 +26,7 @@ import { createHorizon } from './world/horizon.js';
 import { nightGlowMaterials } from './placeholders.js';
 import { createSky, SHADOW_MARGIN } from './world/sky.js';
 import { createSeaReflection } from './world/seaReflection.js';
+import { createSelfTest } from './selftest.js';
 import { createMotes } from './world/motes.js';
 import { createPlayer } from './player.js';
 import { createBody } from './body.js';
@@ -67,6 +68,7 @@ camera.layers.enable(SMALL_PLANTS_LAYER);
 // ── Post-processing (bloom) ─────────────────────────────────────────────────
 const bloomCfg = CONFIG.render.bloom;
 // (with ambient occlusion on, the picture keeps its depth too: see below)
+let aoPass = null;
 const composer = new EffectComposer(
   renderer,
   new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: CONFIG.render.antialias, depthTexture: CONFIG.render.ao.enabled ? new THREE.DepthTexture(1, 1) : null }),
@@ -97,6 +99,7 @@ if (CONFIG.render.ao.enabled) {
     aoRender(renderer_, writeBuffer, readBuffer, ...rest);
   };
   composer.addPass(ao);
+  aoPass = ao;
 }
 const godRays = new GodRaysPass();
 composer.addPass(godRays);
@@ -282,13 +285,15 @@ function updatePerf(rawDt) {
     `${fps.toFixed(0).padStart(3)} fps   ${((perf.time / perf.frames) * 1000).toFixed(1)} ms (worst ${(perf.worst * 1000).toFixed(0)})\n` +
     `${(perf.triangles / 1e6).toFixed(2)} M triangles   ${perf.calls} draws\n` +
     `quality ${CONFIG.render.quality}   resolution ${(pixels * 100).toFixed(0)}%\n` +
-    `${gpuName}${softwareGpu ? '\n⚠ software rendering: turn on hardware acceleration in your browser' : ''}`;
+    `${gpuName}${softwareGpu ? '\n⚠ software rendering: turn on hardware acceleration in your browser' : ''}` +
+    `\n${selfTest.lines.length ? selfTest.lines.join('\n') : 'press T for a self-test (stand still)'}`;
   perf.frames = 0;
   perf.time = 0;
   perf.worst = 0;
 }
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat) perfText.classList.toggle('show');
+  if (e.code === 'KeyT' && !e.repeat && perfText.classList.contains('show')) selfTest.run();
 });
 
 // ── Start / pause ───────────────────────────────────────────────────────────
@@ -356,7 +361,8 @@ if (CONFIG.debug.gui) {
 
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
-window.TERRA = { shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', godRays], ['bloom', bloom], ['colour grade', grade]] });
+window.TERRA = { selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 /** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */

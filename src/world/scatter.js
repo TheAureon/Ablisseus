@@ -194,6 +194,7 @@ function buildInstances(parts, layer, items, prepass = false) {
     // Cut-out leaves (and the pictures of far trees) get smooth edges: with antialiasing on, each
     // edge pixel is partly covered instead of all-or-nothing, so leaves don't look jagged or pixelated.
     if (part.material.alphaTest > 0 && CONFIG.render.antialias > 0) part.material.alphaToCoverage = true;
+    part.material.defines = { ...part.material.defines, ATMO_PER_VERTEX: '' }; // (small triangles: cloud shadows and mist per corner, see atmosphere.js)
     const cutout = prepass && part.material.alphaTest > 0;
     const [depthMaterial, mainMaterial] = cutout ? leafPasses(part.material) : [null, part.material];
     const inst = new THREE.InstancedMesh(part.geometry, mainMaterial, items.length);
