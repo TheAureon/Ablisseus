@@ -361,6 +361,13 @@ const sunOnScreen = new THREE.Vector3();
 // step up makes the next attempt wait longer, so it settles instead of hunting.
 function adaptResolution(rawDt) {
   const a = CONFIG.render.adaptive;
+  if (!a.enabled && adaptive.scale !== 1) {
+    // Switched off (G panel): straight back to full resolution, rather than staying wherever it had got to.
+    adaptive.scale = 1;
+    renderer.setPixelRatio(basePixelRatio);
+    composer.setPixelRatio(basePixelRatio);
+    composer.setSize(innerWidth, innerHeight);
+  }
   if (!a.enabled || document.hidden || rawDt > 2) return; // ignore the pause after switching tabs
   if (adaptive.warmup > 0) return void (adaptive.warmup -= rawDt);
   adaptive.frames++;
