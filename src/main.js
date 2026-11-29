@@ -167,6 +167,7 @@ reflectionHidden.push(water, riverWater.object, motes.object, body.object); // (
 
 // ── Map ─────────────────────────────────────────────────────────────────────
 const map = createMap({ landmarks, trails });
+if (CONFIG.ui.map.enabled) map.preload(); // (painted while loading: the first M press would otherwise stall the game)
 if (CONFIG.ui.map.enabled) {
   addEventListener('keydown', (e) => {
     if (e.code === CONFIG.ui.map.key && !e.repeat && overlay.classList.contains('hidden')) map.toggle();

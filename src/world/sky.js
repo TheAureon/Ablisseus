@@ -354,9 +354,13 @@ export function createSky(scene, renderer) {
   }
   function refreshSkyLight() {
     envGround.material.color.copy(state.ambientGround).multiplyScalar(SL.groundBounce * state.ambientIntensity);
+    // Every recapture draws into the same picture. Left to itself the generator makes a new one each
+    // time and the old one is thrown away: a fresh slab of graphics memory every few seconds, and
+    // every material in the world re-checking its lighting setup for the new picture, which showed
+    // as a small regular hitch.
+    if (skyLight.target) skyLight.generator._allocateTarget = () => skyLight.target;
     const target = skyLight.generator.fromScene(envScene, 0, 1, 3000, { size: SL.size });
-    scene.environment = target.texture;
-    skyLight.target?.dispose();
+    if (scene.environment !== target.texture) scene.environment = target.texture;
     skyLight.target = target;
   }
 
