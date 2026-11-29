@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 
+/** How far past shadowDistance the cached shadow area reaches, as a share of it (see main.js). */
+export const SHADOW_MARGIN = 0.2;
+
 // Pre-parse keyframes: colour strings become THREE.Color, numbers stay numbers.
 const keyframes = CONFIG.sky.keyframes.map((k) =>
   Object.fromEntries(Object.entries(k).map(([key, v]) => [key, typeof v === 'string' ? new THREE.Color(v) : v])),
@@ -320,10 +323,14 @@ export function createSky(scene, renderer) {
   // Lights
   const sun = new THREE.DirectionalLight('#ffffff', 1);
   sun.castShadow = r.shadows;
-  sun.shadow.mapSize.setScalar(r.shadowMapSize);
+  // With the shadow cache (main.js), the shadow area reaches a little past shadowDistance, so you can
+  // walk a few metres before it has to be moved and redrawn. Its map grows to match: every shadow
+  // keeps exactly the same sharpness.
+  const shadowReach = r.shadowDistance * (r.shadowCache ? 1 + SHADOW_MARGIN : 1);
+  sun.shadow.mapSize.setScalar(Math.ceil((r.shadowMapSize * shadowReach) / r.shadowDistance / 64) * 64);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -r.shadowDistance;
-  sc.right = sc.top = r.shadowDistance;
+  sc.left = sc.bottom = -shadowReach;
+  sc.right = sc.top = shadowReach;
   sc.near = 1;
   sc.far = 400;
   sun.shadow.bias = -0.0005;

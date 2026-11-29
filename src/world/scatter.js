@@ -370,9 +370,9 @@ export function updateScatter(cameraPosition) {
  * it. Each chunk's shadow is followed from its trees away from the sun, as long as the tallest
  * of them could throw it, and kept only if it can reach the circle around you.
  * Call once per frame, after the sky has moved the sun. @param lightDir toward the sun (or moon)
+ * @param R how far from focus shadows are drawn
  */
-export function updateShadowCasters(focus, lightDir) {
-  const R = CONFIG.render.shadowDistance;
+export function updateShadowCasters(focus, lightDir, R = CONFIG.render.shadowDistance) {
   const flat = Math.hypot(lightDir.x, lightDir.z);
   const tanElevation = lightDir.y / Math.max(flat, 1e-6);
   // Away from the sun, along the ground.

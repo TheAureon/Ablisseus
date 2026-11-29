@@ -24,7 +24,7 @@ import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, ri
 import { createCampfires } from './world/campfire.js';
 import { createHorizon } from './world/horizon.js';
 import { nightGlowMaterials } from './placeholders.js';
-import { createSky } from './world/sky.js';
+import { createSky, SHADOW_MARGIN } from './world/sky.js';
 import { createSeaReflection } from './world/seaReflection.js';
 import { createMotes } from './world/motes.js';
 import { createPlayer } from './player.js';
@@ -51,12 +51,14 @@ renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // The sun's shadows are never redrawn automatically: left to itself, every pass that draws the world
 // (ambient occlusion's included) would redraw them, drawing every shadow twice for the same picture.
-// With shadowCache, the shadow map is redrawn only when it would come out different: when the shadow area
-// steps (it moves in whole shadow-map pixels, see sky.js), the sun has moved far enough to shift a shadow
-// by up to a third of a pixel, trees come or go, or your body moves. Otherwise last frame's is still exact.
-// Without it, once per frame, just before the main view (see the frame loop).
+// With shadowCache, the world's shadows are baked: drawn once into the shadow map and then reused, frame
+// after frame, until they would come out different. That happens when you walk out of the area they
+// were baked for (it reaches a little past shadowDistance, see sky.js), when the sun has moved far
+// enough to shift a shadow by a whole shadow-map pixel, or when trees come or go. Your own body moves
+// all the time, so its shadow is not baked in: each frame it is drawn on top of a saved copy of the rest.
+// Without shadowCache, everything is redrawn once per frame, just before the main view (see the frame loop).
 renderer.shadowMap.autoUpdate = false;
-const shadowCache = { dirty: true, target: new THREE.Vector3(), dir: new THREE.Vector3(), body: new THREE.Matrix4(), bodyVisible: null };
+const shadowCache = { dirty: true, centre: new THREE.Vector3(Infinity, 0, 0), dir: new THREE.Vector3(), bakedPos: new THREE.Vector3(), bakedTarget: new THREE.Vector3(), bodyVisible: null, saved: null, pending: null, why: { trees: 0, sun: 0, area: 0, body: 0 } };
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.render.fov, innerWidth / innerHeight, 0.1, 12000);
@@ -356,29 +358,88 @@ const timer = new THREE.Timer();
 window.TERRA = { shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
+/** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */
+function shadowFocus() {
+  if (!CONFIG.render.shadowCache) return player.position;
+  const c = shadowCache;
+  if (Math.hypot(player.position.x - c.centre.x, player.position.z - c.centre.z) > CONFIG.render.shadowDistance * SHADOW_MARGIN) {
+    c.centre.copy(player.position);
+    c.dirty = true;
+    c.why.area++;
+  }
+  return c.centre;
+}
+
+/** Re-bakes the world's shadows if they'd come out different, and draws your body's shadow over them. */
 function updateShadowCache() {
   if (!CONFIG.render.shadowCache || !renderer.shadowMap.enabled) return;
   const sun = sky.sun;
   const c = shadowCache;
+  const sc = sun.shadow.camera;
   // How far a shadow moves for this much change in the sun's direction: about 40 m (the tallest trees
-  // and cliffs) times the angle. Redraw before it reaches a third of a shadow-map pixel.
-  const texel = (2 * CONFIG.render.shadowDistance) / CONFIG.render.shadowMapSize;
-  const why = (c.why ??= {});
-  if (c.dirty) why.trees = (why.trees ?? 0) + 1;
-  if (c.dir.angleTo(sky.lightDir) * 40 > texel / 3) (c.dirty = true), (why.sun = (why.sun ?? 0) + 1);
-  if (!c.target.equals(sun.target.position)) (c.dirty = true), (why.area = (why.area ?? 0) + 1);
+  // and cliffs) times the angle. Re-bake once that reaches a shadow-map pixel (with soft edges spread over
+  // a few pixels, a one-pixel step can't be seen).
+  const texel = (sc.right - sc.left) / sun.shadow.mapSize.x;
+  if (c.dir.angleTo(sky.lightDir) * 40 > texel) (c.dirty = true), c.why.sun++;
   body.object.updateMatrixWorld();
   let bodyMoved = body.object.visible !== c.bodyVisible;
   if (body.object.visible) body.object.traverse((o) => { if (o.isMesh && !o.matrixWorld.equals(o.userData.shadowSeen ?? (o.userData.shadowSeen = new THREE.Matrix4()))) bodyMoved = true; });
-  if (bodyMoved) (c.dirty = true), (why.body = (why.body ?? 0) + 1);
-  if (!c.dirty) return;
-  renderer.shadowMap.needsUpdate = true;
+  if (!c.dirty && !bodyMoved) return; // (last frame's shadow map is still exact)
+
+  // (drawn when three.js starts the next picture: see renderer.shadowMap.render below)
+  c.pending = c.dirty || c.pending === 'bake' ? 'bake' : 'body';
   c.dirty = false;
-  c.dir.copy(sky.lightDir);
-  c.target.copy(sun.target.position);
   c.bodyVisible = body.object.visible;
   body.object.traverse((o) => o.isMesh && (o.userData.shadowSeen ?? (o.userData.shadowSeen = new THREE.Matrix4())).copy(o.matrixWorld));
+  renderer.shadowMap.needsUpdate = true;
 }
+
+// three.js draws shadow maps as it starts a picture. With shadowCache this takes its place: bake the
+// world's shadows without your body and keep a copy, or just restore that copy; then add your body's
+// shadow, seen from where the sun stood at the bake (so the two line up).
+const drawShadowMap = renderer.shadowMap.render.bind(renderer.shadowMap);
+renderer.shadowMap.render = (lights, drawn, view) => {
+  const c = shadowCache;
+  const sun = sky.sun;
+  if (!c.pending || !renderer.shadowMap.needsUpdate || !lights.includes(sun)) return drawShadowMap(lights, drawn, view);
+  const pending = c.pending;
+  c.pending = null;
+  if (pending === 'bake') {
+    c.dir.copy(sky.lightDir);
+    c.bakedPos.copy(sun.position);
+    c.bakedTarget.copy(sun.target.position);
+    const bodyWas = body.object.visible;
+    body.object.visible = false;
+    drawShadowMap(lights, drawn, view);
+    body.object.visible = bodyWas;
+    const depth = sun.shadow.map.depthTexture;
+    if (!c.saved) {
+      c.saved = new THREE.WebGLRenderTarget(depth.image.width, depth.image.height, { depthTexture: new THREE.DepthTexture(depth.image.width, depth.image.height, depth.type) });
+      c.saved.depthTexture.format = depth.format;
+      renderer.initRenderTarget(c.saved);
+    }
+    renderer.copyTextureToTexture(depth, c.saved.depthTexture);
+  } else {
+    c.why.body++;
+    renderer.copyTextureToTexture(c.saved.depthTexture, sun.shadow.map.depthTexture);
+  }
+  if (!body.object.visible) return;
+  const pos = sun.position.clone();
+  const target = sun.target.position.clone();
+  sun.position.copy(c.bakedPos);
+  sun.target.position.copy(c.bakedTarget);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+  const clear = renderer.clear;
+  renderer.clear = () => {}; // (keep the baked shadows underneath)
+  renderer.shadowMap.needsUpdate = true;
+  drawShadowMap([sun], body.object, view);
+  renderer.clear = clear;
+  sun.position.copy(pos);
+  sun.target.position.copy(target);
+  sun.updateMatrixWorld();
+  sun.target.updateMatrixWorld();
+};
 const waterColor = new THREE.Color();
 const sunOnScreen = new THREE.Vector3();
 
@@ -476,7 +537,7 @@ function frameLoop() {
   body.update(dt, player.state);
   map.update(player.position, player.state.yaw);
   updateCoords(dt);
-  if (updateScatter(camera.position)) shadowCache.dirty = true;
+  if (updateScatter(camera.position)) (shadowCache.dirty = true), shadowCache.why.trees++;
   // The biome you are standing in tints the air: fog thickness and mote colour.
   const weights = biomeWeights(player.position.x, player.position.z, frameWeights);
   biomeFog += (blend(weights, 'fog', 1) - biomeFog) * Math.min(1, dt * 0.8);
@@ -510,8 +571,9 @@ function frameLoop() {
     awe: Math.max(THREE.MathUtils.smoothstep(altitude, 22, 70), currentLandmark ? 0.8 : 0),
   });
 
-  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt, shadowFocus: player.position });
-  if (CONFIG.render.shadows && updateShadowCasters(player.position, sky.lightDir)) shadowCache.dirty = true;
+  const focus = shadowFocus();
+  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt, shadowFocus: focus });
+  if (CONFIG.render.shadows && updateShadowCasters(focus, sky.lightDir, CONFIG.render.shadowDistance * (CONFIG.render.shadowCache ? 1 + SHADOW_MARGIN : 1))) (shadowCache.dirty = true), shadowCache.why.trees++;
   updateShadowCache();
   horizon.update(sky.state, sky.lightDir);
 

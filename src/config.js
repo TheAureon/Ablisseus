@@ -564,7 +564,7 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     impostorDistance: 170, // …and beyond this, to a picture of themselves (impostors.js; 0 = never)
     leafPrepass: false, // nearby trees' leaves: note the nearest leaf first, then shade only that. Looks identical; less shading but
     //   twice the leaf positioning: faster only where shading is the bottleneck. Try it: ?leafPrepass=1
-    shadowCache: true, // reuse the shadow map while nothing that affects it has changed (identical, much cheaper when still)
+    shadowCache: true, // bake the sun's shadows and reuse them until they would change (see main.js); false = redraw every frame
     lightShadows: false, // true: nearby trees' shadows come from their lighter version (faster; crowns a little flatter)
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
     shadowSoftness: 2.5, // how soft shadow edges are (in shadow-map texels)
