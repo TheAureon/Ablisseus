@@ -27,11 +27,49 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     uReflectOn: { value: 0 },
   };
 
+  // Is any of the sea actually on screen? Each frame the graphics chip is asked to count whether any
+  // of the sea's pixels got drawn (an occlusion query: free, and answered a frame later). In a forest
+  // or behind a hill, none are, and the mirror view, a whole second drawing of the world, is skipped.
+  const gl = renderer.getContext();
+  const sea = { query: null, waiting: null, seen: true, active: false };
+  /** Call once with the sea's mesh: its drawing in the main view is watched. */
+  function watch(mesh) {
+    if (!(gl instanceof WebGL2RenderingContext)) return;
+    mesh.onBeforeRender = (r, s, cam) => {
+      if (cam !== camera || sea.waiting || sea.active) return;
+      sea.query ??= gl.createQuery();
+      gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, sea.query);
+      sea.active = true;
+    };
+    mesh.onAfterRender = () => {
+      if (!sea.active) return;
+      gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+      sea.active = false;
+      sea.waiting = sea.query;
+      sea.query = null;
+    };
+  }
+  /** The latest answer: was the sea on screen? (Until one comes, yes.) */
+  function seaSeen() {
+    if (sea.waiting && gl.getQueryParameter(sea.waiting, gl.QUERY_RESULT_AVAILABLE)) {
+      sea.seen = !!gl.getQueryParameter(sea.waiting, gl.QUERY_RESULT);
+      sea.query = sea.waiting; // (reused for the next question)
+      sea.waiting = null;
+    }
+    return sea.seen;
+  }
+
   /** Draws the mirrored view. `level`: the sea's surface height now; `scale`: resolution share. */
   function update(level, scale) {
     camera.getWorldPosition(camPos);
     if (camPos.y < level + 0.05) {
       uniforms.uReflectOn.value = 0; // (under the water: nothing to reflect from above)
+      return;
+    }
+    if (!seaSeen()) {
+      // (nothing to reflect into; should the sea come into view, it shows the sky's colour for that
+      // one frame, and its reflection from the next)
+      uniforms.uReflectOn.value = 0;
       return;
     }
     renderer.getDrawingBufferSize(size);
@@ -81,5 +119,5 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     uniforms.uReflectOn.value = 1;
   }
 
-  return { uniforms, update, disable: () => (uniforms.uReflectOn.value = 0) };
+  return { uniforms, update, watch, disable: () => (uniforms.uReflectOn.value = 0) };
 }
