@@ -14,7 +14,7 @@ import { CONFIG, QUALITY_PRESETS } from './config.js';
 import { atmosphere, GradeShader, GodRaysPass, HillShadowBaker } from './atmosphere.js'; // (first: it upgrades the fog for every material made after)
 import { loadAssets } from './assets.js';
 import { loadGroundTextures } from './world/groundTextures.js';
-import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt } from './world/terrain.js';
+import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt, approxHeightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
 import { createScatter, createPlacedProps, updateScatter, updateShadowCasters, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
@@ -135,12 +135,57 @@ const reflectionHidden = [];
 const seaReflection = CONFIG.water.reflections.enabled ? createSeaReflection(renderer, scene, camera, reflectionHidden) : null;
 /** Draws the world mirrored in the sea, when the sea is in view. */
 function createSeaReflectionFrame(level) {
+  if (!seaInView(level)) return seaReflection.update(level, CONFIG.water.reflections.scale, false);
   treesForMirror(true); // (trees as their pictures only: cheap, and at the mirror's resolution the same)
   seaReflection.update(level, CONFIG.water.reflections.scale);
   treesForMirror(false);
 }
+
+// Can any of the sea be on screen? Sight lines across the view (a grid of them, reaching a little past
+// its edges) are followed over the land: if one reaches the sea before a hill hides it, yes. In a
+// valley or a forest inland, no, and the mirror view, a whole second drawing of the world, is skipped.
+// Errs toward yes: the land is taken as half a metre lower than it is, and a sight line that slips
+// between two steps over a ridge counts as reaching the sea. Once the sea is seen, it is only
+// checked again every few frames.
+const seaSight = { visible: true, wait: 0, from: new THREE.Vector3(), point: new THREE.Vector3(), dir: new THREE.Vector3() };
+function seaInView(level) {
+  const s = seaSight;
+  if (s.visible && s.wait-- > 0) return true;
+  s.wait = 6;
+  s.visible = lookForSea(level);
+  return s.visible;
+}
+function lookForSea(level) {
+  const { from, point, dir } = seaSight;
+  camera.getWorldPosition(from);
+  const half = CONFIG.terrain.size / 2;
+  const COLS = 24;
+  const ROWS = 14;
+  for (let j = 0; j < ROWS; j++) {
+    for (let i = 0; i < COLS; i++) {
+      point.set(((i + 0.5) / COLS) * 2.3 - 1.15, ((j + 0.5) / ROWS) * 2.3 - 1.15, 0.5).unproject(camera);
+      dir.subVectors(point, from).normalize();
+      if (dir.y > -1e-4) continue; // (level or upward: never meets the sea)
+      const reach = (from.y - level) / -dir.y;
+      if (reach > camera.far) continue;
+      let blocked = false;
+      // Steps that grow with distance, as the detail that could hide the sea shrinks on screen.
+      for (let t = Math.min(0.5, reach); ; t = Math.min(reach, t * 1.08 + 0.4)) {
+        const x = from.x + dir.x * t;
+        const z = from.z + dir.z * t;
+        if (Math.abs(x) > half || Math.abs(z) > half) break; // (past the land: only sea)
+        if (approxHeightAt(x, z) - 0.5 > from.y + dir.y * t) {
+          blocked = true; // (a hill in the way, or, at the end, land rather than sea)
+          break;
+        }
+        if (t >= reach) break;
+      }
+      if (!blocked) return true;
+    }
+  }
+  return false;
+}
 const water = createWater(heightTexture, createSeaMask(), seaReflection);
-seaReflection?.watch(water); // (the mirror view is drawn only while some of the sea is on screen)
 const scatter = createScatter(templates, trails, renderer); // (before the terrain, which shades the ground under the trees)
 scene.add(createTerrain(trails.texture, canopies, groundTextures), water, scatter, createLandmarks(templates, landmarks));
 if (tidePools.length) scene.add(createPlacedProps(templates.rockPool, 'rockPool', tidePools, { castShadow: false, drawDistance: 220 }));
