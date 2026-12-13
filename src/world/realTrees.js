@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { Tree } from '@dgreenheck/ez-tree';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from '../atmosphere.js';
+import { PLANT_BUILDERS } from './realPlants.js';
 
 export const KINDS = {
   pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.15, leafSize: 1.2 },
@@ -34,6 +35,10 @@ export const KINDS = {
   treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85, glow: 1 },
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
+  // Shapes beyond EZ-Tree, grown by realPlants.js.
+  palm: { build: 'palm', height: 8 },
+  bamboo: { build: 'bamboo', height: 9, lodScale: 0.8 },
+  cactus: { build: 'cactus', height: 4.2, lodScale: 0.7 },
   bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8', density: 0.55, lodScale: 0.35 },
   // Landmarks: one great tree each, at full detail, each shaped as no other tree on the islands.
   // `shape` adjusts EZ-Tree's own options: branch.length/radius/angle/children per level (0 = trunk).
@@ -142,6 +147,7 @@ function toStandard(material, recolour = null, vary = null, glow = 0.4) {
 }
 
 function grow(spec, seed, detail) {
+  if (spec.build) return PLANT_BUILDERS[spec.build](seed, detail, spec.height);
   const tree = new Tree();
   tree.loadPreset(spec.preset);
   const o = tree.options;
