@@ -4,14 +4,11 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import GUI from 'lil-gui';
 
 import { CONFIG, QUALITY_PRESETS } from './config.js';
-import { atmosphere, GradeShader, GodRaysPass, HillShadowBaker } from './atmosphere.js'; // (first: it upgrades the fog for every material made after)
+import { atmosphere, FinishPass, GlowBloomPass, GodRaysPass, HillShadowBaker } from './atmosphere.js'; // (first: it upgrades the fog for every material made after)
 import { loadAssets } from './assets.js';
 import { loadGroundTextures } from './world/groundTextures.js';
 import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt, approxHeightAt } from './world/terrain.js';
@@ -42,7 +39,11 @@ crosshair.style.width = crosshair.style.height = CONFIG.ui.crosshairSize + 'px';
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 // ── Renderer ────────────────────────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// The screen itself gets no edge smoothing and no depth: the world is drawn (smoothed) into the
+// picture below, and the screen only ever receives that finished picture as one flat image. Edge
+// smoothing on the screen as well smoothed nothing, but kept a second, 4-times-the-pixels copy of
+// the screen and resolved it every frame: on a Retina screen, about 20 million samples a frame.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
 const basePixelRatio = Math.min(devicePixelRatio, CONFIG.render.maxPixelRatio);
 renderer.setPixelRatio(basePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
@@ -75,7 +76,6 @@ const composer = new EffectComposer(
 );
 composer.setPixelRatio(renderer.getPixelRatio());
 composer.setSize(innerWidth, innerHeight);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), bloomCfg.strength, bloomCfg.radius, bloomCfg.threshold);
 composer.addPass(new RenderPass(scene, camera));
 // Ambient occlusion: the soft darkening where things meet — tree roots in the
 // ground, the gaps between rocks, the shade under a bridge.
@@ -101,13 +101,15 @@ if (CONFIG.render.ao.enabled) {
   composer.addPass(ao);
   aoPass = ao;
 }
+// Light shafts and bloom each work out their light in small images of their own; the finishing
+// pass then adds both, grades the colour and puts the picture on screen, reading it only once.
 const godRays = new GodRaysPass();
 composer.addPass(godRays);
+const bloom = new GlowBloomPass(new THREE.Vector2(innerWidth, innerHeight), bloomCfg.strength, bloomCfg.radius, bloomCfg.threshold, godRays);
 composer.addPass(bloom);
-const grade = new ShaderPass(GradeShader);
-grade.enabled = CONFIG.render.grade.enabled;
-composer.addPass(grade);
-composer.addPass(new OutputPass());
+const finish = new FinishPass({ bloom, godRays });
+const grade = finish.grade; // (switched on and off from the G panel and the self-test)
+composer.addPass(finish);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
