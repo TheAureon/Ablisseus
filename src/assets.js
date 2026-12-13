@@ -6,8 +6,8 @@
 //    2. Set `model` below, e.g.   pine: { model: 'models/pine.glb', ... }
 //
 //  While `model` is null (or fails to load) the placeholder shape is used.
-//  (Models only load when the game is served over http, e.g. `npm run dev`;
-//  opened by double-click, the placeholders stand in.)
+//  (Models listed in BUILT_IN below are built into the game file, so they work on a
+//  double-click too; any other model only loads when the game is served over http.)
 //    fit      – scale the model to this many metres across (optional)
 //  Models should have their origin at ground level, Y up.
 //    scale    – uniform size multiplier applied to the model
@@ -21,6 +21,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as placeholders from './placeholders.js';
+// The models are built into the game file itself (as data), so they appear even when the game is
+// opened by double-click, where a browser won't load separate files.
+import boulder_red_a_glb from '../models/boulder_red_a.glb?url';
+import dead_trunk_glb from '../models/dead_trunk.glb?url';
+import fern_glb from '../models/fern.glb?url';
+import pebble_glb from '../models/pebble.glb?url';
+import rock_a_glb from '../models/rock_a.glb?url';
+import rock_coast_a_glb from '../models/rock_coast_a.glb?url';
+import rock_moss_b_glb from '../models/rock_moss_b.glb?url';
+const BUILT_IN = {
+  'models/boulder_red_a.glb': boulder_red_a_glb,
+  'models/dead_trunk.glb': dead_trunk_glb,
+  'models/fern.glb': fern_glb,
+  'models/pebble.glb': pebble_glb,
+  'models/rock_a.glb': rock_a_glb,
+  'models/rock_coast_a.glb': rock_coast_a_glb,
+  'models/rock_moss_b.glb': rock_moss_b_glb,
+};
+
 import { CONFIG } from './config.js';
 import { growTrees } from './world/realTrees.js';
 import { growGrass } from './world/realGrass.js';
@@ -123,7 +142,7 @@ export async function loadAssets() {
       let animations = [];
       if (def.model) {
         try {
-          const gltf = await loader.loadAsync(def.model);
+          const gltf = await loader.loadAsync(BUILT_IN[def.model] ?? def.model);
           object = gltf.scene;
           animations = gltf.animations;
         } catch (err) {
