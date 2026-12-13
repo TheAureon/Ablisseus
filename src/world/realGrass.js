@@ -98,12 +98,12 @@ function paintBlades() {
   const g = canvas.getContext('2d');
   const rand = seededRandom(9137);
   // Back blades first (darker, as they're in the clump's shade), front ones last.
-  for (let i = 0; i < 140; i++) {
-    const depth = i / 140;
+  for (let i = 0; i < 260; i++) {
+    const depth = i / 260;
     const x0 = 12 + rand() * (S - 24);
-    const length = S * (0.45 + rand() * 0.55);
-    const bend = (rand() - 0.5) * 70 * (length / S);
-    const width = 2.2 + rand() * 3.8;
+    const length = S * (0.22 + 0.78 * Math.pow(rand(), 1.8)); // (mostly short, a few long: a ragged top, not a trimmed one)
+    const bend = (rand() - 0.5) * 110 * (length / S); // (long blades arch over further)
+    const width = 1.1 + rand() * 1.6; // (thin: grass, not leaves)
     const light = Math.round(150 + depth * 80 + rand() * 25);
     g.fillStyle = `rgb(${light},${light},${light})`;
     g.beginPath();
@@ -119,7 +119,7 @@ function paintBlades() {
 }
 
 /** A clump as three crossed cards bearing the painted blades. */
-function cardClump(base, tip, { height, cards = 3, width = 0.62 }, seed) {
+function cardClump(base, tip, { height, cards = 3, width = 0.3 }, seed) {
   const rand = seededRandom(seed);
   const positions = [];
   const normals = [];
@@ -132,7 +132,7 @@ function cardClump(base, tip, { height, cards = 3, width = 0.62 }, seed) {
   for (let k = 0; k < cards; k++) {
     const a = turn + (k / cards) * Math.PI;
     const hw = (width / 2) * (0.85 + rand() * 0.3);
-    const h = height * 1.25 * (0.85 + rand() * 0.3);
+    const h = height * (0.9 + rand() * 0.25);
     const dx = Math.cos(a) * hw;
     const dz = Math.sin(a) * hw;
     const start = positions.length / 3;
@@ -144,7 +144,9 @@ function cardClump(base, tip, { height, cards = 3, width = 0.62 }, seed) {
       colors.push(c.r, c.g, c.b);
       uvs.push(u * 0.5 + (k % 2) * 0.5, v); // (each card shows a different half of the picture)
     }
-    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    // Both faces wound separately (normals up on both): a double-sided card would turn the back's
+    // normal to face the ground and draw it dark.
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3, start, start + 2, start + 1, start, start + 3, start + 2);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -152,7 +154,7 @@ function cardClump(base, tip, { height, cards = 3, width = 0.62 }, seed) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  const material = new THREE.MeshStandardMaterial({ map: paintBlades(), vertexColors: true, roughness: 0.9, alphaTest: 0.5, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ map: paintBlades(), vertexColors: true, roughness: 0.9, alphaTest: 0.5 });
   material.alphaToCoverage = true; // (smooth blade edges where edge smoothing is on)
   const group = new THREE.Group();
   group.add(new THREE.Mesh(geo, material));
