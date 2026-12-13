@@ -83,11 +83,93 @@ function clump(base, tip, o, seed) {
   return group;
 }
 
+// ── Painted grass cards ─────────────────────────────────────────────────────
+// The light way to draw a lot of grass (as Project Eden does): each clump is three cards crossed like
+// a star, carrying one painted picture of many thin blades. 6 triangles instead of hundreds, and
+// denser-looking, since each card holds far more blades than geometry could afford.
+
+let bladeTexture = null;
+/** One picture of many blades, white to light grey (the clump's colours come from its vertices). */
+function paintBlades() {
+  if (bladeTexture) return bladeTexture;
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const g = canvas.getContext('2d');
+  const rand = seededRandom(9137);
+  // Back blades first (darker, as they're in the clump's shade), front ones last.
+  for (let i = 0; i < 140; i++) {
+    const depth = i / 140;
+    const x0 = 12 + rand() * (S - 24);
+    const length = S * (0.45 + rand() * 0.55);
+    const bend = (rand() - 0.5) * 70 * (length / S);
+    const width = 2.2 + rand() * 3.8;
+    const light = Math.round(150 + depth * 80 + rand() * 25);
+    g.fillStyle = `rgb(${light},${light},${light})`;
+    g.beginPath();
+    g.moveTo(x0 - width, S);
+    g.quadraticCurveTo(x0 - width * 0.4 + bend * 0.3, S - length * 0.55, x0 + bend, S - length);
+    g.quadraticCurveTo(x0 + width * 0.4 + bend * 0.3, S - length * 0.55, x0 + width, S);
+    g.fill();
+  }
+  bladeTexture = new THREE.CanvasTexture(canvas);
+  bladeTexture.colorSpace = THREE.SRGBColorSpace;
+  bladeTexture.anisotropy = 4;
+  return bladeTexture;
+}
+
+/** A clump as three crossed cards bearing the painted blades. */
+function cardClump(base, tip, { height, cards = 3, width = 0.62 }, seed) {
+  const rand = seededRandom(seed);
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const uvs = [];
+  const indices = [];
+  const b = new THREE.Color(base);
+  const t = new THREE.Color(tip);
+  const turn = rand() * Math.PI;
+  for (let k = 0; k < cards; k++) {
+    const a = turn + (k / cards) * Math.PI;
+    const hw = (width / 2) * (0.85 + rand() * 0.3);
+    const h = height * 1.25 * (0.85 + rand() * 0.3);
+    const dx = Math.cos(a) * hw;
+    const dz = Math.sin(a) * hw;
+    const start = positions.length / 3;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const lean = v * h * 0.12; // (the tops lean a little outward)
+      positions.push((u * 2 - 1) * dx + Math.cos(a + Math.PI / 2) * lean * (k % 2 ? 1 : -1), v * h, (u * 2 - 1) * dz + Math.sin(a + Math.PI / 2) * lean * (k % 2 ? 1 : -1));
+      normals.push(0, 1, 0); // (lit like the ground beneath, from both sides)
+      const c = b.clone().lerp(t, Math.pow(v, 0.8));
+      colors.push(c.r, c.g, c.b);
+      uvs.push(u * 0.5 + (k % 2) * 0.5, v); // (each card shows a different half of the picture)
+    }
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  const material = new THREE.MeshStandardMaterial({ map: paintBlades(), vertexColors: true, roughness: 0.9, alphaTest: 0.5, side: THREE.DoubleSide });
+  material.alphaToCoverage = true; // (smooth blade edges where edge smoothing is on)
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(geo, material));
+  return group;
+}
+
 /** Near and far versions of a grass clump, in a few variants: [{ high, low }]. */
-export function growGrass(base, tip, { height = 0.42, seeds = 1, lodDistance = 40 } = {}) {
+export function growGrass(base, tip, { height = 0.42, seeds = 1, lodDistance = 40, cards = false } = {}) {
   const variants = [];
   for (let v = 0; v < 3; v++) {
     const seed = 77 + v * 131 + Math.round(height * 1000);
+    if (cards) {
+      // (one level: the cards are already as light as the far version)
+      const clumpOfCards = cardClump(base, tip, { height }, seed);
+      variants.push({ high: clumpOfCards, low: clumpOfCards, lodDistance });
+      continue;
+    }
     variants.push({
       high: clump(base, tip, { blades: 18, segments: 3, height, width: 0.011, spread: 0.13, seeds }, seed),
       low: clump(base, tip, { blades: 6, segments: 1, height, width: 0.024, spread: 0.13, seeds: 0 }, seed),
