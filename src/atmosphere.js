@@ -22,6 +22,9 @@
 
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { OutputShader } from 'three/addons/shaders/OutputShader.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CONFIG } from './config.js';
 
 /** Live values for shaders. main.js updates them every frame. */
@@ -238,46 +241,163 @@ export const NOISE_GLSL = /* glsl */ `
   }`;
 
 /**
- * The finishing pass: a gentle colour grade and a soft darkening toward the
- * corners. Used by main.js after bloom.
+ * The finishing pass: everything that is laid over the finished picture, in one go.
+ * It adds the light shafts and the bloom glow, applies a gentle colour grade and a
+ * soft darkening toward the corners, and then turns the bright, high-range picture
+ * into screen colours (tone mapping), straight onto the screen.
+ *
+ * These used to be four separate passes (shafts, bloom, grade, output), each reading
+ * and rewriting every pixel of the full-size picture. On a sharp (Retina) screen that
+ * is about 5 million pixels four times a frame, which built-in graphics feel most of
+ * all. The sums are the same, so the picture is the same; it is only read once.
+ * `bloom` and `godRays` work out their glow and shafts in their own small images
+ * (see GlowBloomPass and GodRaysPass), and this pass adds them in.
  */
-export const GradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uSaturation: { value: CONFIG.render.grade.saturation },
-    uContrast: { value: CONFIG.render.grade.contrast },
-    uVignette: { value: CONFIG.render.grade.vignette },
-    uWarmth: { value: CONFIG.render.grade.warmth },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uSaturation;
-    uniform float uContrast;
-    uniform float uVignette;
-    uniform float uWarmth;
-    varying vec2 vUv;
-    void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
+export class FinishPass extends OutputPass {
+  constructor({ bloom, godRays }) {
+    super();
+    this.bloom = bloom;
+    this.godRays = godRays;
+    this.grade = { enabled: CONFIG.render.grade.enabled }; // (the G panel and the self-test switch this)
+    const G = CONFIG.render.grade;
+    Object.assign(this.uniforms, {
+      tBloom: { value: null },
+      uBloom: { value: 0 },
+      tRays: { value: null },
+      uRays: { value: 0 },
+      uGrade: { value: 1 },
+      uSaturation: { value: G.saturation },
+      uContrast: { value: G.contrast },
+      uVignette: { value: G.vignette },
+      uWarmth: { value: G.warmth },
+    });
+    const swap = (text, from, to) => {
+      if (!text.includes(from)) throw new Error('FinishPass: three.js output shader changed; update atmosphere.js');
+      return text.replace(from, to);
+    };
+    let f = OutputShader.fragmentShader;
+    f = swap(f, 'uniform sampler2D tDiffuse;', /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform sampler2D tBloom;
+      uniform float uBloom;
+      uniform sampler2D tRays;
+      uniform float uRays;
+      uniform float uGrade;
+      uniform float uSaturation;
+      uniform float uContrast;
+      uniform float uVignette;
+      uniform float uWarmth;`);
+    f = swap(f, 'gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
+      vec4 texel = texture2D( tDiffuse, vUv );
       vec3 c = texel.rgb;
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(luma), c, uSaturation);
-      c = max(vec3(0.0), (c - 0.18) * uContrast + 0.18);          // contrast about mid-grey
-      c *= mix(vec3(1.0), vec3(1.04, 1.0, 0.95), uWarmth);       // a touch of warmth in the light…
-      c += vec3(-0.004, 0.0, 0.008) * uWarmth * (1.0 - smoothstep(0.0, 0.3, luma));   // …and coolness in the shadows
-      vec2 q = vUv - 0.5;
-      c *= 1.0 - uVignette * smoothstep(0.25, 0.95, dot(q, q) * 2.2);
-      gl_FragColor = vec4(c, texel.a);
-    }`,
-};
+      if ( uRays > 0.0 ) c += texture2D( tRays, vUv ).rgb * uRays;   // light shafts
+      if ( uBloom > 0.0 ) c += texture2D( tBloom, vUv ).rgb;         // bloom glow
+      if ( uGrade > 0.5 ) {
+        float luma = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+        c = mix( vec3( luma ), c, uSaturation );
+        c = max( vec3( 0.0 ), ( c - 0.18 ) * uContrast + 0.18 );          // contrast about mid-grey
+        c *= mix( vec3( 1.0 ), vec3( 1.04, 1.0, 0.95 ), uWarmth );       // a touch of warmth in the light…
+        c += vec3( -0.004, 0.0, 0.008 ) * uWarmth * ( 1.0 - smoothstep( 0.0, 0.3, luma ) );   // …and coolness in the shadows
+        vec2 q = vUv - 0.5;
+        c *= 1.0 - uVignette * smoothstep( 0.25, 0.95, dot( q, q ) * 2.2 );
+      }
+      gl_FragColor = vec4( c, texel.a );`);
+    this.material.fragmentShader = f;
+  }
+
+  render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    const u = this.uniforms;
+    const rays = this.godRays;
+    u.uRays.value = rays?.enabled ? rays.strength : 0;
+    u.tRays.value = rays?.target.texture ?? null;
+    u.uBloom.value = this.bloom?.enabled ? 1 : 0;
+    u.tBloom.value = this.bloom?.glow ?? null;
+    u.uGrade.value = this.grade.enabled ? 1 : 0;
+    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  }
+}
+
+/**
+ * Bloom (the soft glow around bright things), worked out exactly as three.js's UnrealBloomPass
+ * does, but leaving its glow in its own small image (`glow`) for FinishPass to add, instead of
+ * adding it onto the full-size picture itself. Bright light shafts glow too, as before: the
+ * bright-spot picking adds them in on the way.
+ */
+export class GlowBloomPass extends UnrealBloomPass {
+  constructor(resolution, strength, radius, threshold, godRays) {
+    super(resolution, strength, radius, threshold);
+    this.godRays = godRays;
+    Object.assign(this.highPassUniforms, { tRays: { value: null }, uRays: { value: 0 } });
+    const m = this.materialHighPassFilter;
+    const from = 'vec4 texel = texture2D( tDiffuse, vUv );';
+    if (!m.fragmentShader.includes(from)) throw new Error('GlowBloomPass: three.js bloom shader changed; update atmosphere.js');
+    m.fragmentShader = m.fragmentShader
+      .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\nuniform sampler2D tRays;\nuniform float uRays;')
+      .replace(from, from + '\nif ( uRays > 0.0 ) texel.rgb += texture2D( tRays, vUv ).rgb * uRays;');
+    m.uniforms = this.highPassUniforms;
+    m.needsUpdate = true;
+  }
+
+  /** The finished glow, half the picture's size. */
+  get glow() {
+    return this.renderTargetsHorizontal[0].texture;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    const oldClearAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(this._oldClearColor);
+    const oldAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setClearColor(this.clearColor, 0);
+
+    // 1. The bright parts of the picture (and of the light shafts)
+    const rays = this.godRays;
+    this.highPassUniforms.tRays.value = rays?.target.texture ?? null;
+    this.highPassUniforms.uRays.value = rays?.enabled ? rays.strength : 0;
+    this.highPassUniforms.tDiffuse.value = readBuffer.texture;
+    this.highPassUniforms.luminosityThreshold.value = this.threshold;
+    this._fsQuad.material = this.materialHighPassFilter;
+    renderer.setRenderTarget(this.renderTargetBright);
+    renderer.clear();
+    this._fsQuad.render(renderer);
+
+    // 2. Blurred at ever smaller sizes
+    let input = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+      const blur = this.separableBlurMaterials[i];
+      this._fsQuad.material = blur;
+      blur.uniforms.colorTexture.value = input.texture;
+      blur.uniforms.direction.value = UnrealBloomPass.BlurDirectionX;
+      renderer.setRenderTarget(this.renderTargetsHorizontal[i]);
+      renderer.clear();
+      this._fsQuad.render(renderer);
+      blur.uniforms.colorTexture.value = this.renderTargetsHorizontal[i].texture;
+      blur.uniforms.direction.value = UnrealBloomPass.BlurDirectionY;
+      renderer.setRenderTarget(this.renderTargetsVertical[i]);
+      renderer.clear();
+      this._fsQuad.render(renderer);
+      input = this.renderTargetsVertical[i];
+    }
+
+    // 3. All sizes combined into the glow (half the picture's size); FinishPass adds it.
+    this._fsQuad.material = this.compositeMaterial;
+    this.compositeMaterial.uniforms.bloomStrength.value = this.strength;
+    this.compositeMaterial.uniforms.bloomRadius.value = this.radius;
+    this.compositeMaterial.uniforms.bloomTintColors.value = this.bloomTintColors;
+    renderer.setRenderTarget(this.renderTargetsHorizontal[0]);
+    renderer.clear();
+    this._fsQuad.render(renderer);
+
+    renderer.setClearColor(this._oldClearColor, oldClearAlpha);
+    renderer.autoClear = oldAutoClear;
+  }
+}
 
 /**
  * Light shafts: where the sun is in view, its brightness is smeared outward
  * along lines from the sun, so anything in front of it — trees, hills, rocks —
  * cuts visible shafts of light and shadow through the haze.
- * Worked out at half resolution, then laid over the picture.
+ * Worked out at half resolution; FinishPass lays them over the picture.
  */
 export class GodRaysPass extends Pass {
   constructor() {
@@ -336,20 +456,8 @@ export class GodRaysPass extends Pass {
           gl_FragColor = vec4(sum / float(SAMPLES), 1.0);
         }`,
     });
-    this.blend = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, tRays: { value: null }, uStrength: { value: 0 } },
-      vertexShader,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D tDiffuse;
-        uniform sampler2D tRays;
-        uniform float uStrength;
-        varying vec2 vUv;
-        void main() {
-          vec4 scene = texture2D(tDiffuse, vUv);
-          gl_FragColor = vec4(scene.rgb + texture2D(tRays, vUv).rgb * uStrength, scene.a);
-        }`,
-    });
     this.strength = 0; // set every frame by main.js; 0 switches the pass off
+    this.needsSwap = false; // (it leaves the picture as it is: FinishPass adds the shafts)
   }
 
   /** Aims the shafts. `sun` is the sun's position on screen (0..1 each way); `strength` 0 turns them off. */
@@ -377,15 +485,8 @@ export class GodRaysPass extends Pass {
     this.quad.material = this.rays;
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
-
-    this.blend.uniforms.tDiffuse.value = readBuffer.texture;
-    this.blend.uniforms.tRays.value = this.target.texture;
-    this.blend.uniforms.uStrength.value = this.strength;
-    this.quad.material = this.blend;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.quad.render(renderer);
-  }
-}
+    // (the shafts are laid over the picture by FinishPass, with the bloom and grade, in one go)
+  }}
 
 /**
  * Works out hill shadows for the whole world in one GPU pass over its height
