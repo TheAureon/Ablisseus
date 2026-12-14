@@ -43,6 +43,7 @@ const BUILT_IN = {
 import { CONFIG } from './config.js';
 import { growTrees } from './world/realTrees.js';
 import { growGrass } from './world/realGrass.js';
+import { ROCK_BUILDERS } from './world/realRocks.js';
 
 export const ASSETS = {
   pine:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.pine },
@@ -159,6 +160,8 @@ export async function loadAssets() {
         templates[name] = wrapper;
         return;
       }
+      // Realistic rock landmarks, sculpted at load (realRocks.js).
+      if (!object && CONFIG.render.realisticTrees && ROCK_BUILDERS[name]) object = ROCK_BUILDERS[name]();
       if (!object) {
         object = def.placeholder();
         object.userData.isPlaceholder = true;
