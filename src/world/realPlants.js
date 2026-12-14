@@ -377,5 +377,221 @@ export function cactus(seed, detail, height = 4.2) {
   return group;
 }
 
+// ── Small plants ────────────────────────────────────────────────────────────
+
+/** A thin curving strip (a stem or grass-like leaf) from `base`, both faces lit from above. */
+function strip(leaves, base, dir, length, width, bend, colourA, colourB, segments) {
+  const side = dir.clone().cross(new THREE.Vector3(0, 1, 0));
+  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+  side.normalize();
+  const out = new THREE.Vector3(dir.x, 0, dir.z);
+  if (out.lengthSq() < 1e-6) out.copy(side).cross(new THREE.Vector3(0, 1, 0));
+  out.normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  const c = new THREE.Color();
+  let prev = base.clone();
+  let prevW = width;
+  for (let s = 1; s <= segments; s++) {
+    const t = s / segments;
+    const p = base.clone().addScaledVector(dir, length * t).addScaledVector(out, bend * length * t * t).addScaledVector(up, -bend * length * 0.35 * t * t * t);
+    const w = width * (1 - t * 0.85);
+    c.copy(colourA).lerp(colourB, t);
+    const quad = [prev.clone().addScaledVector(side, -prevW / 2), prev.clone().addScaledVector(side, prevW / 2), p.clone().addScaledVector(side, w / 2), p.clone().addScaledVector(side, -w / 2)];
+    for (const tri of [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]]) {
+      for (const k of tri) {
+        leaves.positions.push(quad[k].x, quad[k].y, quad[k].z);
+        leaves.normals.push(0, 1, 0);
+        leaves.colors.push(c.r, c.g, c.b);
+      }
+    }
+    prev = p;
+    prevW = w;
+  }
+  return prev;
+}
+
+/** A wild flower: a thin stem with a couple of leaves, and a head of petals round a centre. */
+export function flower(seed, detail, petalColour = '#f2ede2', centreColour = '#e8c040') {
+  const rand = seededRandom(seed);
+  const high = detail === 'high';
+  const leaves = new Leaves();
+  const stemGreen = new THREE.Color('#4a7a33');
+  const stemTip = new THREE.Color('#6a9443');
+  const petal = new THREE.Color(petalColour);
+  const centre = new THREE.Color(centreColour);
+  const heads = 2 + Math.floor(rand() * 3);
+  for (let h = 0; h < heads; h++) {
+    const a = rand() * Math.PI * 2;
+    const base = new THREE.Vector3(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04);
+    const dir = new THREE.Vector3(Math.cos(a) * 0.15, 1, Math.sin(a) * 0.15).normalize();
+    const height = 0.3 + rand() * 0.18;
+    const top = strip(leaves, base, dir, height, 0.012, 0.1, stemGreen, stemTip, high ? 4 : 2);
+    // Two leaves low on the stem.
+    for (let l = 0; l < (high ? 2 : 1); l++) {
+      const la = a + Math.PI * l + rand();
+      strip(leaves, base.clone().add(new THREE.Vector3(0, 0.03, 0)), new THREE.Vector3(Math.cos(la), 0.9, Math.sin(la)).normalize(), 0.15, 0.03, 0.6, stemGreen, stemTip, 2);
+    }
+    // The head: petals radiating from the centre, tilted up toward the sky.
+    const petals = high ? 8 + Math.floor(rand() * 5) : 5;
+    // (heads turn outward and up, toward the light, as daisies do)
+    const tilt = new THREE.Vector3(Math.cos(a) * 0.9, 1, Math.sin(a) * 0.9).normalize();
+    const ref = Math.abs(tilt.y) < 0.99 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const u = tilt.clone().cross(ref).normalize();
+    const v = tilt.clone().cross(u).normalize();
+    const radius = 0.06 + rand() * 0.025;
+    const c = new THREE.Color();
+    for (let k = 0; k < petals; k++) {
+      const pa = (k / petals) * Math.PI * 2;
+      const out = u.clone().multiplyScalar(Math.cos(pa)).addScaledVector(v, Math.sin(pa)).addScaledVector(tilt, 0.15).normalize();
+      const across = out.clone().cross(tilt).normalize();
+      c.copy(petal).multiplyScalar(0.88 + rand() * 0.2);
+      leaves.add(top, out, across, radius, radius * 0.55, tilt, c);
+    }
+    // The centre (a small raised disc).
+    for (let k = 0; k < 6; k++) {
+      const pa = (k / 6) * Math.PI * 2;
+      const out = u.clone().multiplyScalar(Math.cos(pa)).addScaledVector(v, Math.sin(pa));
+      leaves.add(top.clone().addScaledVector(tilt, 0.008), out, out.clone().cross(tilt).normalize(), radius * 0.32, radius * 0.35, tilt, centre);
+    }
+  }
+  const group = new THREE.Group();
+  const m = mesh(leaves.geometry(), material('flower', { roughness: 0.8 }));
+  m.castShadow = false;
+  group.add(m);
+  return group;
+}
+
+/** Reeds: a dense tuft of tall flat leaves, a few with brown cattail heads. */
+export function reed(seed, detail) {
+  const rand = seededRandom(seed);
+  const high = detail === 'high';
+  const leaves = new Leaves();
+  const dark = new THREE.Color('#41622f');
+  const light = new THREE.Color('#a9b56f');
+  const blades = high ? 16 : 7;
+  for (let i = 0; i < blades; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = rand() * 0.12;
+    const base = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
+    const dir = new THREE.Vector3(Math.cos(a) * 0.18, 1, Math.sin(a) * 0.18).normalize();
+    strip(leaves, base, dir, 1.1 + rand() * 0.8, high ? 0.035 : 0.06, 0.15 + rand() * 0.35, dark, light, high ? 5 : 2);
+  }
+  // Cattails: a stiff stem with a velvety brown head and a thin spike above it.
+  const parts = [];
+  const brown = new THREE.Color('#5a3d26');
+  for (let k = 0; k < (high ? 3 : 1); k++) {
+    const a = rand() * Math.PI * 2;
+    const x = Math.cos(a) * 0.06;
+    const z = Math.sin(a) * 0.06;
+    const h = 1.5 + rand() * 0.4;
+    const stem = new THREE.CylinderGeometry(0.008, 0.012, h, 4);
+    stem.translate(x, h / 2, z);
+    const head = new THREE.CapsuleGeometry(0.03, 0.22, 2, high ? 8 : 4);
+    head.translate(x, h + 0.1, z);
+    const spike = new THREE.CylinderGeometry(0.002, 0.005, 0.18, 3);
+    spike.translate(x, h + 0.32, z);
+    for (const [g, col] of [[stem, new THREE.Color('#5b7a3a')], [head, brown], [spike, new THREE.Color('#8a7a55')]]) {
+      g.deleteAttribute('uv');
+      const ng = g.index ? g.toNonIndexed() : g;
+      ng.setAttribute('color', new THREE.Float32BufferAttribute(new Array(ng.attributes.position.count).fill([col.r, col.g, col.b]).flat(), 3));
+      parts.push(ng);
+    }
+  }
+  const group = new THREE.Group();
+  const leafMesh = mesh(leaves.geometry(), material('reedLeaf', { roughness: 0.8 }));
+  leafMesh.castShadow = false;
+  group.add(leafMesh);
+  group.add(mesh(mergeGeometries(parts), material('reedHead', { roughness: 0.95 })));
+  return group;
+}
+
+/** Heather: a low dome of fine woody twigs, crowded with tiny flowers at the tips. */
+export function heather(seed, detail, flowerColour = '#a26fbf') {
+  const rand = seededRandom(seed);
+  const high = detail === 'high';
+  const leaves = new Leaves();
+  const twig = new THREE.Color('#4e4a32');
+  const green = new THREE.Color('#5e6d3e');
+  const bloom = new THREE.Color(flowerColour);
+  const count = high ? 46 : 16;
+  for (let i = 0; i < count; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = Math.sqrt(rand()) * 0.35;
+    const base = new THREE.Vector3(Math.cos(a) * r * 0.4, 0, Math.sin(a) * r * 0.4);
+    const dir = new THREE.Vector3(Math.cos(a) * r * 2, 1, Math.sin(a) * r * 2).normalize();
+    const length = 0.35 + rand() * 0.25 - r * 0.4; // (a dome: taller in the middle)
+    // Woody below, green higher up, flowering along the top third.
+    const tip = strip(leaves, base, dir, length * 0.7, high ? 0.02 : 0.045, 0.2, twig, green, 2);
+    const c = bloom.clone().multiplyScalar(0.8 + rand() * 0.35);
+    strip(leaves, tip, dir, length * 0.3, high ? 0.04 : 0.07, 0.1, c, c.clone().multiplyScalar(1.15), high ? 2 : 1);
+  }
+  const group = new THREE.Group();
+  group.add(mesh(leaves.geometry(), material('heather', { roughness: 0.9 })));
+  return group;
+}
+
+/** A mushroom: a pale stalk with a ring, a rounded cap with a flared rim, and glowing gills beneath. */
+export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', size = 1) {
+  const rand = seededRandom(seed);
+  const high = detail === 'high';
+  const sides = high ? 16 : 7;
+  const capH = 0.11 * size;
+  const capR = (0.2 + rand() * 0.06) * size;
+  const stalkH = (0.32 + rand() * 0.1) * size;
+  const lean = (rand() - 0.5) * 0.12;
+  // The stalk: a lathe, a little bulbous at the foot.
+  const stalkPts = [];
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6;
+    stalkPts.push(new THREE.Vector2((0.045 + 0.03 * Math.pow(1 - t, 3)) * size, t * stalkH));
+  }
+  const stalk = new THREE.LatheGeometry(stalkPts, sides);
+  // The cap: a dome whose rim curls slightly under.
+  const capPts = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const a = t * Math.PI * 0.55;
+    capPts.push(new THREE.Vector2(Math.sin(a) * capR * (1 - 0.06 * t * t), stalkH + Math.cos(a) * capH - capH * 0.35 * t * t * t));
+  }
+  capPts.reverse();
+  const cap = new THREE.LatheGeometry(capPts, sides);
+  const pale = new THREE.Color('#e6e0d0');
+  const capC = new THREE.Color(capColour);
+  const paint = (g, fn) => {
+    g.deleteAttribute('uv');
+    const ng = g.toNonIndexed();
+    const p = ng.attributes.position;
+    const cols = [];
+    const c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      fn(p.getX(i), p.getY(i), p.getZ(i), c);
+      cols.push(c.r, c.g, c.b);
+    }
+    ng.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return ng;
+  };
+  const stalkP = paint(stalk, (x, y, z, c) => c.copy(pale).multiplyScalar(0.8 + 0.2 * (y / stalkH)));
+  // Cap: darker at the crown, paler toward the rim, with a few pale flecks.
+  const capP = paint(cap, (x, y, z, c) => {
+    const r = Math.hypot(x, z) / capR;
+    c.copy(capC).lerp(pale, r * r * 0.35).multiplyScalar(0.8 + 0.3 * r);
+    if (high && Math.sin(x * 90) * Math.sin(z * 90) > 0.92) c.lerp(pale, 0.7);
+  });
+  const body = mergeGeometries([stalkP, capP]);
+  body.rotateZ(lean);
+  body.computeVertexNormals();
+  const group = new THREE.Group();
+  group.add(mesh(body, material('mushroomBody', { roughness: 0.6 })));
+  // Gills: a glowing ring of fine radial lines under the cap (their own material, so they glow at night).
+  const gillMat = (materials['gills' + glow] ??= new THREE.MeshStandardMaterial({ color: '#202030', emissive: glow, emissiveIntensity: 0.9, side: THREE.DoubleSide, roughness: 0.9 }));
+  const gills = new THREE.RingGeometry(0.05 * size, capR * 0.94, high ? 32 : 10, 1);
+  gills.rotateX(Math.PI / 2);
+  gills.translate(0, stalkH + 0.005, 0);
+  gills.rotateZ(lean);
+  const g = new THREE.Mesh(gills, gillMat);
+  group.add(g);
+  return group;
+}
+
 /** The builders, by asset name (realTrees.js looks here first). */
-export const PLANT_BUILDERS = { palm, bamboo, cactus };
+export const PLANT_BUILDERS = { palm, bamboo, cactus, flower, reed, heather, mushroom };

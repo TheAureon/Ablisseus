@@ -37,6 +37,13 @@ export const KINDS = {
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
   // Shapes beyond EZ-Tree, grown by realPlants.js.
   palm: { build: 'palm', height: 8 },
+  flower: { build: 'flower', args: ['#f2ede2', '#e8c040'], lodScale: 0.3 },
+  flowerPink: { build: 'flower', args: ['#ffc3dc', '#f2d36a'], lodScale: 0.3 },
+  reed: { build: 'reed', lodScale: 0.35 },
+  heather: { build: 'heather', args: ['#a26fbf'], lodScale: 0.35 },
+  emberBush: { build: 'heather', args: ['#c24a2e'], lodScale: 0.35 },
+  mushroom: { build: 'mushroom', args: ['#7b5ba8', '#7fe3ff'], lodScale: 0.3 },
+  mushroomTall: { build: 'mushroom', args: ['#5d6fb8', '#8ff0ff', 9], lodScale: 1 },
   bamboo: { build: 'bamboo', height: 9, lodScale: 0.8 },
   cactus: { build: 'cactus', height: 4.2, lodScale: 0.7 },
   bush: { preset: 'Bush 1', height: 1.3, leaves: '#c8d8a8', density: 0.55, lodScale: 0.35 },
@@ -147,7 +154,7 @@ function toStandard(material, recolour = null, vary = null, glow = 0.4) {
 }
 
 function grow(spec, seed, detail) {
-  if (spec.build) return PLANT_BUILDERS[spec.build](seed, detail, spec.height);
+  if (spec.build) return PLANT_BUILDERS[spec.build](seed, detail, ...(spec.args ?? [spec.height]));
   const tree = new Tree();
   tree.loadPreset(spec.preset);
   const o = tree.options;
