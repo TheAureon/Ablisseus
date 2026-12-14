@@ -534,7 +534,7 @@ export function heather(seed, detail, flowerColour = '#a26fbf') {
 export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', size = 1) {
   const rand = seededRandom(seed);
   const high = detail === 'high';
-  const sides = high ? 16 : 7;
+  const sides = (high ? 16 : 7) * (size > 3 ? 3 : 1); // (giant ones need a rounder outline)
   const capH = 0.11 * size;
   const capR = (0.2 + rand() * 0.06) * size;
   const stalkH = (0.32 + rand() * 0.1) * size;
