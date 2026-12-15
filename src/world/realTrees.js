@@ -31,8 +31,9 @@ export const KINDS = {
   treeAutumn: { preset: 'Oak Medium', height: 8, recolour: '#d9622a', vary: '#b8361e' },
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
   treeBirch: { preset: 'Aspen Large', height: 11, recolour: '#7fae4c', vary: '#a2c463', density: 1.4 },
-  // Cherry: a low, spreading crown thick with pale pink blossom, on dark bark.
-  treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#5e463f', density: 1.9, leafSize: 0.85, glow: 1 },
+  // Cherry: a low, spreading crown thick with pale pink blossom, on reddish-brown bark.
+  // (Bark tints multiply an already dark bark photo, so they stay near white.)
+  treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#ffe4dc', density: 1.9, leafSize: 0.85, glow: 1 },
   willow: { preset: 'Ash Medium', height: 8, leaves: '#cfe6a0', droop: 0.03 },
   treeJungle: { preset: 'Ash Large', height: 11, leaves: '#9fd890', density: 1.3 },
   // Shapes beyond EZ-Tree, grown by realPlants.js.
@@ -74,7 +75,7 @@ export const KINDS = {
   // The Mother Blossom: a weeping cherry. Its branches arch up and over, then fall in long
   // curtains of pink blossom almost to the ground.
   motherBlossom: {
-    preset: 'Ash Large', height: 15, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#4e3a35', density: 3.2, spread: 1.3, glow: 1, landmark: true,
+    preset: 'Ash Large', height: 15, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#f2d6cc', density: 3.2, spread: 1.3, glow: 1, landmark: true,
     shape: (o) => {
       o.branch.length[0] = 38;
       o.branch.angle[1] = 48;
