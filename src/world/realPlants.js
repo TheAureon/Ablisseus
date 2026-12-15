@@ -581,7 +581,7 @@ export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', 
   body.rotateZ(lean);
   body.computeVertexNormals();
   const group = new THREE.Group();
-  group.add(mesh(body, material('mushroomBody', { roughness: 0.6 })));
+  group.add(mesh(body, material('mushroomBody', { roughness: 0.6, shadowSide: THREE.DoubleSide }))); // (the cap is a shell: both faces cast, so its shadow is solid)
   // Gills: a glowing ring of fine radial lines under the cap (their own material, so they glow at night).
   const gillMat = (materials['gills' + glow] ??= new THREE.MeshStandardMaterial({ color: '#202030', emissive: glow, emissiveIntensity: 0.9, side: THREE.DoubleSide, roughness: 0.9 }));
   const gills = new THREE.RingGeometry(0.05 * size, capR * 0.94, high ? 32 : 10, 1);

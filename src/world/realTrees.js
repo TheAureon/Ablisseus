@@ -44,6 +44,7 @@ export const KINDS = {
   emberBush: { build: 'heather', args: ['#c24a2e'], lodScale: 0.35 },
   mushroom: { build: 'mushroom', args: ['#7b5ba8', '#7fe3ff'], lodScale: 0.3 },
   mushroomTall: { build: 'mushroom', args: ['#5d6fb8', '#8ff0ff', 9], lodScale: 1 },
+  elderCap: { build: 'mushroom', args: ['#6a4fb0', '#9ff4ff', 26], landmark: true },
   glowcap: { build: 'mushroom', args: ['#2a5a55', '#49e0c0', 0.55], lodScale: 0.3 },
   crystal: { build: 'crystal', args: ['#b58cf0', '#8a4fd8'], lodScale: 1 },
   coral: { build: 'coral', args: ['#e8705a'], lodScale: 0.4 },

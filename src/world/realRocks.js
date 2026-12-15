@@ -41,6 +41,8 @@ function fbm(x, y, z, octaves = 5, ridged = false) {
 
 // ── The rock material ───────────────────────────────────────────────────────
 let photo = null;
+// (loaded as soon as this file is, so it is ready before the first frame)
+queueMicrotask(() => rockMaterial('#ffffff', 6));
 const materials = new Map();
 /** Rock with the photograph projected from three sides, tinted `tint` (vertex colours carry crevice shade). */
 function rockMaterial(tint, scale = 6) {
@@ -233,11 +235,11 @@ export function rockArch() {
 }
 
 /** The Old Stones: nine standing slabs in a ring 16 m across, one fallen altar stone in the middle. */
-export function stoneCircle() {
+export function stoneCircle(stoneColour = '#9a9a96', mossColour = null, sink = 0) {
   const g = new THREE.Group();
   const slabs = [];
-  const lichenGrey = new THREE.Color('#9a9a96');
-  const lichen = new THREE.Color('#8e9a72');
+  const lichenGrey = new THREE.Color(stoneColour);
+  const lichen = new THREE.Color(mossColour ?? '#8e9a72');
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
     const h = 3.2 + ((i * 7) % 5) * 0.55;
@@ -260,7 +262,7 @@ export function stoneCircle() {
     slab.rotateX(Math.sin(i * 3.1) * 0.08);
     slab.rotateZ(Math.cos(i * 1.7) * 0.08);
     slab.rotateY(-a + Math.PI / 2);
-    slab.translate(Math.cos(a) * 8, h / 2 - 0.4, Math.sin(a) * 8);
+    slab.translate(Math.cos(a) * 8, h / 2 - 0.4 - sink * (0.5 + 0.5 * Math.sin(i * 2.3)), Math.sin(a) * 8);
     slabs.push(slab);
   }
   const altar = sculpt(new THREE.BoxGeometry(3.6, 0.9, 1.8, 16, 6, 10), (v) => fbm(v.x * 0.5, v.y * 0.5, v.z * 0.5, 4, true) * 0.1, 0.9, () => lichenGrey.clone().lerp(lichen, 0.35));
@@ -368,5 +370,189 @@ export function basaltOrgan() {
   return g;
 }
 
+/** The Drowned Stones: the old circle, sunk and leaning in the marsh, green with moss. */
+export function drownedStones() {
+  return stoneCircle('#6d7a70', '#4f7a42', 1.2);
+}
+
+// ── Ice, crystal, bone and fire ─────────────────────────────────────────────
+
+/** A jagged prism with a pointed tip, roughened: a shard of ice or crystal standing on the origin. */
+function shard(r, h, sides, seed, rough = 0.08) {
+  const geo = new THREE.CylinderGeometry(r * 0.35, r, h, sides, 6);
+  geo.translate(0, h / 2, 0);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y > h - 0.01) p.setXYZ(i, 0, h * 1.12, 0); // (closed to a point)
+  }
+  geo.deleteAttribute('uv');
+  const flat = geo.toNonIndexed();
+  const fp = flat.attributes.position;
+  for (let i = 0; i < fp.count; i++) {
+    const n = fbm(fp.getX(i) * 0.6 + seed, fp.getY(i) * 0.3, fp.getZ(i) * 0.6, 3) * rough * r;
+    fp.setXYZ(i, fp.getX(i) + n, fp.getY(i), fp.getZ(i) - n);
+  }
+  flat.computeVertexNormals();
+  return flat;
+}
+
+function glassMaterial(colour, glow, glowStrength) {
+  return new THREE.MeshPhysicalMaterial({ color: colour, roughness: 0.12, metalness: 0, transmission: 0.45, thickness: 1.5, ior: 1.31, clearcoat: 1, clearcoatRoughness: 0.2, emissive: glow, emissiveIntensity: glowStrength, flatShading: true });
+}
+
+/** The Frost Crown: a crown of jagged blue-white ice shards round one great spire (about 17 m). */
+export function iceCrown() {
+  const g = new THREE.Group();
+  const parts = [shard(2.1, 15, 7, 1)];
+  for (let i = 0; i < 13; i++) {
+    const a = (i / 13) * Math.PI * 2 + 0.3;
+    const d = 2.6 + (i % 3) * 1.5;
+    const h = 4 + ((i * 5) % 4) * 2.2;
+    const sh = shard(0.8 + (i % 2) * 0.5, h, 5 + (i % 3), i * 3.1);
+    sh.rotateX(Math.sin(a) * 0.35);
+    sh.rotateZ(-Math.cos(a) * 0.35);
+    sh.translate(Math.cos(a) * d, -0.4, Math.sin(a) * d);
+    parts.push(sh);
+  }
+  const ice = new THREE.Mesh(mergeGeometries(parts), glassMaterial('#cfeaf7', '#5fb6e8', 0.3));
+  ice.castShadow = ice.receiveShadow = true;
+  g.add(ice);
+  // Snow banked round its foot.
+  const drift = boulder(11, 0.18, 9, 0.5);
+  drift.translate(0, -0.4, 0);
+  const snow = new THREE.Mesh(drift, new THREE.MeshStandardMaterial({ color: '#f4f8fb', vertexColors: true, roughness: 0.85 }));
+  snow.receiveShadow = true;
+  g.add(snow);
+  return g;
+}
+
+/** The Geode: a great split stone, its hollow lined with violet crystals bursting out (about 9 m). */
+export function geode() {
+  const g = new THREE.Group();
+  // The rind: a cracked boulder, its top split open.
+  const rind = boulder(9, 0.75, 4, 0.8);
+  const rp = rind.attributes.position;
+  for (let i = 0; i < rp.count; i++) {
+    const y = rp.getY(i);
+    if (y > 1.2) rp.setY(i, 1.2 + (y - 1.2) * 0.25); // (the top broken away)
+  }
+  rind.computeVertexNormals();
+  rind.translate(0, 2.4, 0);
+  g.add(rockMesh(rind, '#6a6460', 5));
+  // The crystals: a dense cluster of pointed prisms fanning up out of the opening.
+  const parts = [];
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.39996;
+    const d = Math.sqrt(i / 26) * 3.4;
+    const h = 2 + (1 - d / 3.4) * 5 + (i % 3);
+    const sh = shard(0.35 + (1 - d / 3.4) * 0.5, h, 6, i * 1.7, 0.04);
+    sh.rotateX(Math.sin(a) * d * 0.14);
+    sh.rotateZ(-Math.cos(a) * d * 0.14);
+    sh.translate(Math.cos(a) * d * 0.8, 2.6, Math.sin(a) * d * 0.8);
+    parts.push(sh);
+  }
+  const amethyst = new THREE.Mesh(mergeGeometries(parts), glassMaterial('#b58cf0', '#8a4fd8', 0.45));
+  amethyst.castShadow = amethyst.receiveShadow = true;
+  g.add(amethyst);
+  return g;
+}
+
+/** The Whale Bones: a great skeleton half sunk in the sand, ribs arching up (about 18 m long). */
+export function whaleRibs() {
+  const g = new THREE.Group();
+  const parts = [];
+  const bone = new THREE.Color('#e9e1cc');
+  const stain = new THREE.Color('#b9a888');
+  const paint = (geo) => {
+    geo.deleteAttribute('uv');
+    const ng = geo.index ? geo.toNonIndexed() : geo;
+    const p = ng.attributes.position;
+    const cols = [];
+    const c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      // Weathered: pale where the sun bleaches it, stained toward the sand.
+      c.copy(bone).lerp(stain, THREE.MathUtils.clamp(0.35 - p.getY(i) * 0.12 + fbm(p.getX(i) * 0.8, p.getY(i) * 0.8, p.getZ(i) * 0.8, 3) * 0.3, 0, 1));
+      cols.push(c.r, c.g, c.b);
+    }
+    ng.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return ng;
+  };
+  // Ribs: each a curved bone from the spine down into the sand on one side, flattened and tapering.
+  for (let i = 0; i < 11; i++) {
+    const z = (i - 5) * 1.45;
+    const size = 3.8 - Math.abs(i - 4) * 0.33;
+    for (const side of [-1, 1]) {
+      if (i > 8 && side > 0) continue; // (a few washed away)
+      const pts = [];
+      for (let k = 0; k <= 10; k++) {
+        const t = k / 10;
+        const a = t * Math.PI * 0.62;
+        pts.push(new THREE.Vector3(side * Math.sin(a) * size * 1.1, 3.1 - (1 - Math.cos(a)) * size * 1.15, z + t * t * 0.6));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.TubeGeometry(curve, 16, 0.16 - Math.abs(i - 4) * 0.006, 6, false);
+      tube.scale(1, 1, 0.8);
+      parts.push(paint(tube));
+    }
+    // A vertebra on the spine above each pair.
+    const v = boulder(0.75, 0.8, i, 0.6);
+    v.translate(0, 3.15, z);
+    parts.push(paint(v.index ? v.toNonIndexed() : v));
+  }
+  // The skull, half buried, and one jawbone lying on the sand.
+  const skull = boulder(3.6, 0.55, 21, 0.5);
+  skull.scale(1, 1, 1.6);
+  skull.translate(0, 1.6, 9.6);
+  parts.push(paint(skull.index ? skull.toNonIndexed() : skull));
+  const jaw = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(1.8, 0.25, 8), new THREE.Vector3(2.6, 0.35, 11), new THREE.Vector3(2.4, 0.25, 14)]), 12, 0.22, 6, false);
+  parts.push(paint(jaw));
+  const geo = mergeGeometries(parts);
+  geo.computeVertexNormals();
+  // (bone, not rock: its own colour, no rock photograph)
+  const bones = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  bones.castShadow = bones.receiveShadow = true;
+  g.add(bones);
+  return g;
+}
+
+/** The Cinder Cone: a steep cone of dark cinders, a ragged crater glowing with lava, old flows down its flanks (about 22 m). */
+export function cinderCone() {
+  const g = new THREE.Group();
+  // The cone's profile, spun round: a broad foot, steep sides, a lip, and the crater dropping inside.
+  const profile = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const r = 27 - t * 19;
+    profile.push(new THREE.Vector2(r, Math.pow(t, 1.15) * 21));
+  }
+  profile.push(new THREE.Vector2(7.2, 21.6), new THREE.Vector2(6.4, 20.4), new THREE.Vector2(4.2, 18.6), new THREE.Vector2(0.01, 18.2));
+  profile.reverse();
+  const geo = new THREE.LatheGeometry(profile, 96);
+  const black = new THREE.Color('#2c2826');
+  const rust = new THREE.Color('#5a3428');
+  const flow = new THREE.Color('#1c1918');
+  const cone = sculpt(
+    geo,
+    (v) => fbm(v.x * 0.12, v.y * 0.12, v.z * 0.12, 5, true) * 0.9 + fbm(v.x * 0.5, v.y * 0.5, v.z * 0.5, 2) * 0.2,
+    0.4,
+    (v) => {
+      const a = Math.atan2(v.z, v.x);
+      // Rusty cinders near the rim; old lava flows as dark tongues down five sides.
+      const flowing = Math.max(0, Math.cos(a * 5 + 0.7) - 0.75) * 4 * (1 - v.y / 22);
+      return black.clone().lerp(rust, THREE.MathUtils.clamp((v.y - 14) / 8, 0, 1) * 0.7).lerp(flow, THREE.MathUtils.clamp(flowing, 0, 1));
+    },
+  );
+  g.add(rockMesh(cone, '#ffffff', 4));
+  // The lava lake in the crater: molten, with a crust breaking up on it.
+  const lake = new THREE.CircleGeometry(4.6, 48);
+  lake.rotateX(-Math.PI / 2);
+  lake.translate(0, 18.9, 0);
+  const lava = new THREE.MeshStandardMaterial({ color: '#100604', emissive: '#ff5a1c', emissiveIntensity: 3.2, roughness: 0.9 });
+  g.add(new THREE.Mesh(lake, lava));
+  return g;
+}
+
 /** The builders, by asset name. */
-export const ROCK_BUILDERS = { rockSpire, rockArch, stoneCircle, balancedStone, hoodoo, basaltOrgan };
+export const ROCK_BUILDERS = { rockSpire, rockArch, stoneCircle, balancedStone, hoodoo, basaltOrgan, drownedStones, iceCrown, geode, whaleRibs, cinderCone };
