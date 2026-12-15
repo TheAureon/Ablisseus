@@ -427,10 +427,10 @@ export const CONFIG = {
   horizon: {
     enabled: true,
     snowColor: '#eef2f6',
-    snowLine: 0.62, // fraction of a range's height where snow begins
+    snowLine: 0.58, // fraction of a range's height where snow begins
     detail: 1, // how deeply the faces are carved by gullies (0 = flat)
     ranges: [
-      { distance: 2600, height: 520,  gaps: 0.5,  haze: 0.16, color: '#4a5046' },
+      { distance: 2600, height: 520,  gaps: 0.5,  haze: 0.26, color: '#4a5046' },
       { distance: 4600, height: 1100, gaps: 0.42, haze: 0.34, color: '#535a5e' },
       { distance: 7400, height: 2000, gaps: 0.36, haze: 0.52, color: '#5e6672' },
     ],

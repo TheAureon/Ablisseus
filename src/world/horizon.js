@@ -29,10 +29,10 @@ export function createHorizon() {
     // as wide as the range is far away, rising to ridges and peaks in the middle and
     // falling away to the sea at both edges. Heights from ridged noise in 2D, so
     // peaks, cols, spurs and valleys all have depth and catch the light.
-    const around = 900;
-    const across = 34;
+    const around = 1600; // (columns around the ring: how finely the skyline is drawn)
+    const across = 40;
     const width = range.distance * 0.42;
-    const scale = range.height * 2.6; // size of the largest features (m)
+    const scale = range.height * 3.6; // size of the largest features (m): broad massifs with believable slopes
     const ridged = (x, z) => {
       let sum = 0;
       let amp = 1;
@@ -62,7 +62,12 @@ export function createHorizon() {
         const z = Math.sin(a) * (r + wobble);
         const massif = noise.noise(Math.cos(a) * 2.2 * 0.45 + layer * 4.1 + 31, Math.sin(a) * 2.2 * 0.45) * 0.5 + 0.5; // where ranges exist at all
         const presence = THREE.MathUtils.smoothstep(massif, range.gaps, range.gaps + 0.25);
-        const h = range.height * presence * cross * (0.25 + 0.95 * ridged(x, z));
+        // Warp the noise so ridges bend and branch, then shape it like eroded rock:
+        // sharp crests over long concave slopes that flatten out toward the valleys.
+        const wx = x + noise.noise(x / (scale * 1.7) + 5.1, z / (scale * 1.7)) * scale * 0.45;
+        const wz = z + noise.noise(x / (scale * 1.7), z / (scale * 1.7) - 8.3) * scale * 0.45;
+        const relief = Math.pow(ridged(wx, wz), 1.25) * 1.1;
+        const h = range.height * presence * cross * (0.18 + relief);
         positions.push(x, h * 1.15 - 45 * (1 - cross), z);
       }
     }
@@ -78,6 +83,10 @@ export function createHorizon() {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setIndex(index);
     geo.computeVertexNormals();
+    // (The triangles wind the other way round from three.js's convention, so the
+    // computed normals point into the mountain; turn them outward to light it right.)
+    const nrm = geo.attributes.normal;
+    for (let k = 0; k < nrm.array.length; k++) nrm.array[k] = -nrm.array[k];
 
     // Each range has its own size and rock colour; the light is shared.
     const material = new THREE.ShaderMaterial({
@@ -103,8 +112,14 @@ export function createHorizon() {
           vec4 world = modelMatrix * vec4(position, 1.0);
           vPos = world.xyz;
           vNormal = normal;
-          // Haze: total at sea level, thinning toward the summits, thicker for far ranges.
-          vHaze = mix(0.85, uBaseHaze, smoothstep(0.0, uHeight * 0.35, position.y));
+          // Air between you and the range: it thickens with distance (light is scattered
+          // out of the view and sky light scattered in), and is densest low over the sea,
+          // so summits stand out crisper than their feet. uBaseHaze sets how much air there
+          // is at the range's distance.
+          float dist = length(world.xyz - cameraPosition);
+          float air = -log(max(1.0 - uBaseHaze, 0.02)) * dist / 4000.0;  // optical depth
+          air *= mix(4.5, 0.6, smoothstep(0.0, uHeight * 0.55, position.y));
+          vHaze = 1.0 - exp(-air);
           gl_Position = projectionMatrix * viewMatrix * world;
         }`,
       fragmentShader: /* glsl */ `
@@ -143,23 +158,37 @@ export function createHorizon() {
           float nSide = fbm(q + vec2(0.035, 0.0));
           float nUp = fbm(q + vec2(0.0, 0.035));
 
-          // Light the face as if it were carved: tilt the normal by the slope of the gullies.
+          // Light the face as if it were carved: tilt the normal by the slope of the gullies,
+          // so ribs and couloirs catch the sun or fall into shade.
           vec3 across = normalize(vec3(-vPos.z, 0.0, vPos.x));
-          vec3 N = normalize(vNormal);
+          vec3 G = normalize(vNormal);
+          vec2 grad = vec2(nSide - n, nUp - n) / 0.035;
+          vec3 N = normalize(G - (across * grad.x * 0.55 + vec3(0.0, 1.0, 0.0) * grad.y * 0.1) * uDetail);
           float lit = max(dot(N, uLightDir), 0.0);
+          // Hollows (gullies) see less sky than ribs.
+          float cavity = clamp(0.55 + (n - 0.5) * 1.6, 0.25, 1.0);
 
-          // Snow settles above a ragged line, deeper in the gullies than on the spurs.
+          // What covers the slope: forest low down where it isn't too steep, then grass
+          // and scree, bare rock on cliffs, and snow above a ragged line on ledges.
+          float slope = 1.0 - G.y;   // 0 flat … 1 vertical
+          float fine = fbm(q * 3.1 + 7.0);
+          float treeLine = 0.34 + (fine - 0.5) * 0.18;
+          float forest = (1.0 - smoothstep(treeLine - 0.06, treeLine, t)) * (1.0 - smoothstep(0.35, 0.6, slope)) * smoothstep(0.02, 0.06, t);
+          float meadow = (1.0 - smoothstep(treeLine + 0.08, treeLine + 0.2, t)) * (1.0 - smoothstep(0.3, 0.55, slope)) * (1.0 - forest);
+          vec3 rock = uRock * (0.72 + 0.5 * n) * mix(0.9, 1.12, fine);
+          rock = mix(rock, rock * vec3(1.08, 1.0, 0.9), smoothstep(0.55, 0.75, fbm(q * 0.7 + 3.0)));   // iron-stained bands
+          vec3 surface = mix(rock, vec3(0.085, 0.115, 0.07) * (0.8 + 0.4 * fine), forest);
+          surface = mix(surface, vec3(0.2, 0.22, 0.12) * (0.85 + 0.3 * fine), meadow);
           float line = uSnowLine + (n - 0.5) * 0.45;
-          float snow = smoothstep(line, line + 0.06, t) * smoothstep(0.45, 0.7, normalize(vNormal).y); // (it can't cling to steep rock)
-          vec3 rock = uRock * (0.8 + 0.35 * n);
-          vec3 surface = mix(rock, uSnow, snow);
-          vec3 col = surface * (uAmbient * (0.55 + 0.45 * N.y) + uLight * lit);
+          float snow = smoothstep(line, line + 0.06, t) * smoothstep(0.22, 0.5, N.y) * (0.75 + 0.25 * fine); // (it can't cling to the steepest rock)
+          surface = mix(surface, uSnow, snow);
+          vec3 col = surface * (uAmbient * (0.45 + 0.55 * N.y) * cavity + uLight * lit * 1.25);
 
           // Aerial perspective: distance and low altitude dissolve the range into
           // the sky, and the haze glows on the side facing the sun.
           vec3 toward = normalize(vPos - cameraPosition);
           float sunSide = pow(max(dot(toward, uLightDir), 0.0), 4.0);
-          vec3 haze = uHorizon + uLight * 0.12 * sunSide;
+          vec3 haze = uHorizon * 1.02 + uLight * 0.12 * sunSide;
           col = mix(col, haze, clamp(vHaze, 0.0, 1.0));
 
           gl_FragColor = vec4(col, 1.0);
