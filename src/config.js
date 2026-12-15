@@ -574,6 +574,7 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     lightShadows: true, // nearby trees cast their shadows from their lighter version: faster whenever shadows are redrawn
     //   (walking, the sun moving); crowns very slightly flatter. ?lightShadows=0 to compare.
     grassDetailDistance: 40, // full-detail grass within this many metres, simpler beyond
+    propDetailDistance: 45, // rocks and driftwood: full detail within this many metres, a lighter copy beyond
     shadowSoftness: 2.5, // how soft shadow edges are (in shadow-map texels)
     // Ambient occlusion: soft contact shadows where things meet (radius in metres; costs some frame rate).
     ao: { enabled: true, radius: 2.5, strength: 0.85, samples: 12 },
@@ -653,13 +654,13 @@ export const QUALITY_PRESETS = {
   // shorter shadow reach and grass detail, nearer far-tree pictures, a little less draw distance.
   laptop: {
     water: { reflections: { enabled: false } },
-    render: { treeDetailDistance: 20, impostorDistance: 55, grassDetailDistance: 12, ao: { enabled: false }, maxPixelRatio: 2, antialias: 2, shadowMapSize: 1024, shadowDistance: 35, drawDistanceScale: 0.7, farDrawDistance: 380, godRays: { enabled: false }, bloom: { enabled: false } },
+    render: { treeDetailDistance: 20, impostorDistance: 55, grassDetailDistance: 12, propDetailDistance: 40, ao: { enabled: false }, maxPixelRatio: 2, antialias: 2, shadowMapSize: 1024, shadowDistance: 35, drawDistanceScale: 0.7, farDrawDistance: 380, godRays: { enabled: false }, bloom: { enabled: false } },
     atmosphere: { hillShadows: { steps: 20 }, skyLight: { enabled: true, size: 64, refreshSeconds: 4 } },
   },
   medium: {
     water: { reflections: { enabled: false } },
     // (tuned for laptops with built-in graphics: realistic trees, but light on everything that fills the screen)
-    render: { treeDetailDistance: 22, impostorDistance: 60, grassDetailDistance: 15, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 1024, shadowDistance: 40, drawDistanceScale: 0.8, farDrawDistance: 420, godRays: { enabled: false }, bloom: { enabled: false } },
+    render: { treeDetailDistance: 22, impostorDistance: 60, grassDetailDistance: 15, propDetailDistance: 40, ao: { enabled: false }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 1024, shadowDistance: 40, drawDistanceScale: 0.8, farDrawDistance: 420, godRays: { enabled: false }, bloom: { enabled: false } },
     atmosphere: { hillShadows: { steps: 24 }, skyLight: { enabled: true, size: 64 } },
   },
   high: {
@@ -668,7 +669,7 @@ export const QUALITY_PRESETS = {
     atmosphere: { hillShadows: { steps: 40 }, skyLight: { enabled: true, size: 128 } },
   },
   ultra: {
-    render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, treeDetailDistance: 70, impostorDistance: 220, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
+    render: { ao: { enabled: true, samples: 16 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 110, treeDetailDistance: 70, propDetailDistance: 70, impostorDistance: 220, drawDistanceScale: 1.35, farDrawDistance: 700, godRays: { enabled: true, samples: 60 } },
     atmosphere: { hillShadows: { steps: 64, reach: 480 }, skyLight: { enabled: true, size: 256 } },
   },
   // Cinematic's ground, grass, lighting, shadows, water and effects, with Low's simple stand-in trees

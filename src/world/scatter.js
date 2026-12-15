@@ -274,7 +274,10 @@ export function createScatter(templates, trails, renderer = null) {
           }
           return levels;
         })
-      : [[{ parts: flattenTemplate(template, layer) }]];
+      : template.userData.far
+        ? // (rocks and driftwood: their full shape near you, a lighter copy further off; see assets.js)
+          [[{ parts: flattenTemplate(template, layer), to: R.propDetailDistance }, { parts: flattenTemplate(template.userData.far, layer), from: R.propDetailDistance }]]
+        : [[{ parts: flattenTemplate(template, layer) }]];
 
     // Tall shadow-casting props (trees) leave shade on the ground beneath them.
     const box = new THREE.Box3().setFromObject(template);

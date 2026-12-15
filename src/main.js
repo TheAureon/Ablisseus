@@ -53,22 +53,21 @@ renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // Smooth shadow edges. three.js scatters its 5 shadow samples with per-pixel noise,
 // meant to be averaged away over frames; without that, every penumbra shows a dotted
-// screen-door pattern. A fixed 3×3 tent of hardware-filtered taps gives the same soft
-// edge, smoothly.
+// screen-door pattern. Four fixed taps, each already smoothed by the graphics chip over
+// the 2×2 shadow-map pixels around it, give the same soft edge, smoothly. (A 3×3 tent of
+// 9 taps looked the same but read the shadow map twice as often, for every pixel of
+// every surface: on built-in laptop graphics that was a noticeable share of the frame.)
 {
   const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
   const from = chunk.indexOf('float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;'); // (the shipped chunk has its comments stripped)
   const to = chunk.indexOf(') * 0.2;', from);
   if (from > 0 && to > from) {
-    THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, from) + `vec2 step = radius * 0.66;
-				shadow = 0.0;
-				for ( int i = -1; i <= 1; i ++ ) {
-					for ( int j = -1; j <= 1; j ++ ) {
-						float w = ( 2.0 - abs( float( i ) ) ) * ( 2.0 - abs( float( j ) ) ); // tent: 4 at the centre, 1 in the corners
-						shadow += w * texture( shadowMap, vec3( shadowCoord.xy + vec2( float( i ), float( j ) ) * step, shadowCoord.z ) );
-					}
-				}
-				shadow /= 16.0;` + chunk.slice(to + ') * 0.2;'.length);
+    THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, from) + `vec2 step = radius * 0.5;
+				shadow = 0.25 * (
+					texture( shadowMap, vec3( shadowCoord.xy + vec2( -step.x, -step.y ), shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + vec2(  step.x, -step.y ), shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + vec2( -step.x,  step.y ), shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + vec2(  step.x,  step.y ), shadowCoord.z ) ) );` + chunk.slice(to + ') * 0.2;'.length);
   }
 }
 // The sun's shadows are never redrawn automatically: left to itself, every pass that draws the world
@@ -429,7 +428,7 @@ if (CONFIG.debug.gui) {
 
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
-const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', godRays], ['bloom', bloom], ['colour grade', grade]] });
+const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', CONFIG.render.godRays], ['bloom', bloomCfg], ['colour grade', grade]] }); // (light shafts and bloom: their settings, which the frame loop follows)
 window.TERRA = { selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────

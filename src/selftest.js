@@ -11,11 +11,13 @@ import { CONFIG } from './config.js';
  */
 export function createSelfTest(h) {
   const variants = [];
-  const add = (name, on, off) => variants.push({ name, on, off });
+  const add = (name, on, off, active = () => true) => variants.push({ name, on, off, active });
   const hide = [];
 
-  if (h.sun.castShadow) add('sun shadows', () => (h.sun.castShadow = false), () => (h.sun.castShadow = true));
-  for (const [name, pass] of h.passes) if (pass?.enabled) add(name, () => (pass.enabled = false), () => (pass.enabled = true));
+  // (only what is switched on right now: an effect this quality level leaves off costs nothing,
+  // and timing it would only list the frame-to-frame wobble as its cost)
+  add('sun shadows', () => (h.sun.castShadow = false), () => (h.sun.castShadow = true), () => h.sun.castShadow);
+  for (const [name, pass] of h.passes) if (pass) add(name, () => (pass.enabled = false), () => (pass.enabled = true), () => pass.enabled);
   if (h.seaReflection) {
     const update = h.seaReflection.update;
     add('sea reflection', () => (h.seaReflection.update = () => {}), () => (h.seaReflection.update = update));
@@ -71,16 +73,23 @@ export function createSelfTest(h) {
     CONFIG.time.paused = true; // (the same light throughout)
     test.lines = ['self-test: stand still…'];
     try {
-      const base = await time();
+      // Each effect is timed against frames with everything on taken just before it: a laptop's
+      // speed drifts over a minute (it warms up and slows down), so one "everything on" time taken
+      // at the start would make every later effect look far costlier or cheaper than it is.
+      const active = variants.filter((v) => v.active());
+      const bases = [];
       const rows = [];
-      for (const [i, v] of variants.entries()) {
-        test.lines = [`self-test ${i + 1}/${variants.length}: without ${v.name}…`];
+      for (const [i, v] of active.entries()) {
+        test.lines = [`self-test ${i + 1}/${active.length}: without ${v.name}…`];
+        const base = await time();
+        bases.push(base);
         v.on();
         const ms = await time();
         v.off();
         rows.push([v.name, base - ms]);
-        await time(1, 3); // (back to normal before the next)
       }
+      bases.sort((a, b) => a - b);
+      const base = bases[Math.floor(bases.length / 2)] ?? 0;
       test.lines = [`self-test: ${base.toFixed(0)} ms per frame with everything on. Each costs:`];
       for (const [name, saved] of rows.sort((a, b) => b[1] - a[1])) test.lines.push(`  ${name.padEnd(28)} ${saved >= 0 ? '' : '−'}${Math.abs(saved).toFixed(0).padStart(4)} ms`);
     } finally {
