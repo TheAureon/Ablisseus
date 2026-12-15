@@ -92,6 +92,13 @@ const canvasCloth = () =>
       g.fillStyle = `rgba(255,250,235,${0.03 + rand() * 0.03})`;
       g.fillRect(x, 0, 1, h);
     }
+    // Seams where the panels are stitched, and the reinforced hem.
+    for (const y of [h * 0.33, h * 0.66]) {
+      g.fillStyle = 'rgba(110,90,60,0.35)';
+      g.fillRect(0, y, w, 2);
+    }
+    g.fillStyle = 'rgba(95,80,55,0.6)';
+    g.fillRect(0, h - 6, w, 6);
     const grad = g.createLinearGradient(0, h * 0.6, 0, h);
     grad.addColorStop(0, 'rgba(90,70,45,0)');
     grad.addColorStop(1, 'rgba(90,70,45,0.35)');
@@ -198,6 +205,20 @@ export function tent() {
     poles.push(pole);
   }
   add(g, mergeGeometries(poles), wood());
+  // The ridge pole along the top, showing through the canvas line.
+  const ridge = new THREE.CylinderGeometry(0.022, 0.022, L + 0.12, 6);
+  ridge.rotateX(Math.PI / 2);
+  ridge.translate(0, H + 0.015, 0);
+  add(g, ridge, wood());
+  // A groundsheet edging out from under the canvas, and the dark interior seen through the door.
+  const sheet = new THREE.PlaneGeometry(W + 0.2, L + 0.15);
+  sheet.rotateX(-Math.PI / 2);
+  sheet.translate(0, 0.012, 0);
+  add(g, sheet, (mats.sheet ??= new THREE.MeshStandardMaterial({ color: '#5b5a44', roughness: 1 })), false);
+  const shadowInside = new THREE.BufferGeometry();
+  shadowInside.setAttribute('position', new THREE.Float32BufferAttribute([0, H - 0.05, L / 2 - 0.05, -W * 0.3, 0.02, L / 2 - 0.05, W * 0.3, 0.02, L / 2 - 0.05], 3));
+  shadowInside.computeVertexNormals();
+  add(g, shadowInside, (mats.inside ??= new THREE.MeshBasicMaterial({ color: '#1e1a14', side: THREE.DoubleSide })), false);
   const ropes = [];
   for (const z of [-1, 1]) {
     const from = new THREE.Vector3(0, H + 0.1, z * (L / 2 + 0.02));
