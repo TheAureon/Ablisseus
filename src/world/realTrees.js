@@ -19,6 +19,7 @@
 //   lodScale how soon it switches to lighter versions, relative to trees (small plants: sooner)
 
 import * as THREE from 'three';
+import { seededRandom } from './noise.js';
 import { Tree } from '@dgreenheck/ez-tree';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from '../atmosphere.js';
@@ -200,7 +201,43 @@ function grow(spec, seed, detail) {
     group.add(mesh);
   });
   if (spec.aerialRoots) addAerialRoots(group, spec, seed);
+  const leaves = group.children.find((m) => m.material.alphaTest > 0);
+  if (leaves && !spec.build) shadeCrown(leaves, seed);
   return group;
+}
+
+/**
+ * A real crown is dark inside: the leaves in its heart see little of the sky, and the
+ * light that reaches them has passed through the outer layers. Only the outer shell,
+ * and its top most of all, is bright. Each leaf corner gets a darkening for how deep in
+ * the crown it sits (kept as a vertex colour, so it multiplies all the light it gets).
+ */
+function shadeCrown(mesh, seed) {
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  const c = box.getCenter(new THREE.Vector3());
+  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5).max(new THREE.Vector3(0.01, 0.01, 0.01));
+  c.y += half.y * 0.12; // (the crown's heart sits a little above its middle: the lower leaves hang)
+  const colours = new Float32Array(pos.count * 3);
+  const rand = seededRandom(seed * 7 + 3);
+  for (let i = 0; i < pos.count; i += 4) {
+    // (per leaf card: its four corners share one value, and a little variety between cards)
+    const jitter = 0.9 + rand() * 0.2;
+    for (let k = i; k < Math.min(i + 4, pos.count); k++) {
+      const dx = (pos.getX(k) - c.x) / half.x;
+      const dy = (pos.getY(k) - c.y) / half.y;
+      const dz = (pos.getZ(k) - c.z) / half.z;
+      const out = Math.sqrt(dx * dx + dy * dy + dz * dz); // 0 at the heart … ~1 at the surface
+      const height = (pos.getY(k) - box.min.y) / (half.y * 2); // 0 at the bottom … 1 at the top
+      const depth = THREE.MathUtils.smoothstep(out, 0.2, 0.95);
+      const v = Math.min(1, (0.3 + 0.7 * depth) * (0.72 + 0.28 * height) * jitter);
+      colours[k * 3] = colours[k * 3 + 1] = colours[k * 3 + 2] = v;
+    }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  mesh.material.vertexColors = true;
 }
 
 /** Several trunks from one root, leaning apart (each grown from its own seed, a little shorter than the last). */
