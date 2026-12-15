@@ -5910,17 +5910,26 @@ vPathUv = position.xz / uTerrainSize + 0.5;`),e.fragmentShader=e.fragmentShader.
                + (wNoise(p * 0.55 + vec2(uTime * 0.35, uTime * 0.21)) + wNoise(p * 1.7 - vec2(uTime * 0.5, uTime * 0.28)) * 0.5) * 0.4;
         }`).replace(`#include <color_fragment>`,`#include <color_fragment>
         // How deep is the water here?
+        // (looked up at a slightly wandering spot: the ground's height is known only every few
+        // metres, so the line where water meets it would otherwise run straight from point to
+        // point; real swash edges curve and scallop at every scale)
+        vec2 warp = vec2(wNoise(vWater.xz * 0.21 + vec2(1.7, 9.2)), wNoise(vWater.xz * 0.21 + vec2(8.3, 2.8))) - 0.5;
+        warp = warp * 2.4 + (vec2(wNoise(vWater.xz * 0.9 + 4.4), wNoise(vWater.xz * 0.9 - 6.1)) - 0.5) * 0.8;
         vec2 groundUv = vWater.xz / uTerrainSize + 0.5;
+        vec2 shoreUv = (vWater.xz + warp) / uTerrainSize + 0.5;
         float inside = step(0.0, groundUv.x) * step(groundUv.x, 1.0) * step(0.0, groundUv.y) * step(groundUv.y, 1.0);
         // (texel centres sit on the terrain's vertices)
-        float ground = mix(uSeabed, texture2D(uHeightMap, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r, inside);
+        float ground = mix(uSeabed, texture2D(uHeightMap, (shoreUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r, inside);
         float depth = vWater.y - ground;
+        // (and drawn a touch inside where the water's sheet meets the ground, so the wandering
+        // line, not the triangles' straight one, is the edge you see)
+        depth -= 0.04 + wNoise(vWater.xz * 2.3 - uTime * 0.05) * 0.03;
         waterDepth = depth;
 
         // Shallows: pale and clear enough to see the sand through.
         float shallow = 1.0 - smoothstep(0.0, uShallowDepth, depth);
         diffuseColor.rgb = mix(diffuseColor.rgb, uShallowColor, shallow * 0.8);
-        diffuseColor.a = mix(0.12, diffuseColor.a, smoothstep(0.0, uShallowDepth * 0.7, depth)) * smoothstep(-0.08, 0.0, depth);
+        diffuseColor.a = mix(0.12, diffuseColor.a, smoothstep(0.0, uShallowDepth * 0.7, depth)) * smoothstep(-0.015, 0.0, depth);
 
         // Foam: a broken lace right at the edge, and soft lines rolling in over the shallows.
         float lace = wNoise(vWater.xz * 1.6 + uTime * 0.25) * 0.6 + wNoise(vWater.xz * 4.3 - uTime * 0.4) * 0.4;
@@ -5930,7 +5939,7 @@ vPathUv = position.xz / uTerrainSize + 0.5;`),e.fragmentShader=e.fragmentShader.
         // (not inside a river channel: the river's own water is there)
         seaShown = 1.0 - texture2D(uRiverMask, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r * inside;
         diffuseColor.a *= seaShown;
-        float foam = clamp(edge * 0.9 + rollers * 0.75, 0.0, 1.0) * uFoam * smoothstep(-0.08, -0.02, depth) * seaShown;
+        float foam = clamp(edge * 0.9 + rollers * 0.75, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
         diffuseColor.a = max(diffuseColor.a, foam * 0.92);`).replace(`#include <normal_fragment_begin>`,`#include <normal_fragment_begin>
