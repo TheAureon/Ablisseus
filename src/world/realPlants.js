@@ -593,5 +593,155 @@ export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', 
   return group;
 }
 
+// ── Small props: crystals, coral, starfish, basalt ──────────────────────────
+
+/** Colours every vertex of a geometry by `fn(x, y, z, colour)` and drops its uvs. */
+function paintGeo(g, fn) {
+  const ng = g.index ? g.toNonIndexed() : g;
+  if (ng.attributes.uv) ng.deleteAttribute('uv');
+  const p = ng.attributes.position;
+  const cols = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    fn(p.getX(i), p.getY(i), p.getZ(i), c);
+    cols.push(c.r, c.g, c.b);
+  }
+  ng.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  return ng;
+}
+
+/** A hexagonal prism with a pointed six-faced tip, standing on the origin along +y, `h` tall. */
+function prism(r, h, tip = 0.28) {
+  const body = new THREE.CylinderGeometry(r, r * 1.04, h * (1 - tip), 6, 1, true);
+  body.translate(0, (h * (1 - tip)) / 2, 0);
+  const point = new THREE.ConeGeometry(r, h * tip, 6, 1, true);
+  point.translate(0, h * (1 - tip) + (h * tip) / 2, 0);
+  return [body, point];
+}
+
+/** A cluster of quartz-like crystals: hexagonal prisms with pointed tips fanning out of the rock. */
+export function crystal(seed, detail, colour = '#b58cf0', glow = '#8a4fd8') {
+  const rand = seededRandom(seed);
+  const parts = [];
+  const base = new THREE.Color(colour);
+  const n = 5 + Math.floor(rand() * 5);
+  for (let i = 0; i < n; i++) {
+    const h = (i === 0 ? 1.5 : 0.4 + rand() * 1.0);
+    const r = h * (0.1 + rand() * 0.05);
+    const tilt = i === 0 ? rand() * 0.15 : 0.25 + rand() * 0.5;
+    const turn = rand() * Math.PI * 2;
+    for (const g of prism(r, h)) {
+      g.rotateX(tilt);
+      g.rotateY(turn);
+      g.translate((rand() - 0.5) * 0.25, -0.05, (rand() - 0.5) * 0.25);
+      // Clear toward the tip, milky toward the root (as real quartz grows).
+      parts.push(paintGeo(g, (x, y, z, c) => c.copy(base).multiplyScalar(0.7 + 0.5 * Math.min(1, y / 1.4))));
+    }
+  }
+  const geo = mergeGeometries(parts);
+  geo.computeVertexNormals();
+  const m = (materials['crystal' + colour] ??= new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.08, metalness: 0, transmission: 0.35, thickness: 0.4, ior: 1.54, clearcoat: 1, emissive: glow, emissiveIntensity: 0.35, flatShading: true }));
+  const group = new THREE.Group();
+  group.add(mesh(geo, m));
+  return group;
+}
+
+/** Branching coral: stubby tapering arms that fork as they grow, rough-tipped. */
+export function coral(seed, detail, colour = '#e8705a') {
+  const rand = seededRandom(seed);
+  const high = detail === 'high';
+  const parts = [];
+  const tint = new THREE.Color(colour);
+  const pale = tint.clone().lerp(new THREE.Color('#fff2e0'), 0.45);
+  const grow = (p, dir, len, r, depth) => {
+    const end = p.clone().addScaledVector(dir, len);
+    const g = new THREE.CylinderGeometry(r * 0.7, r, len, high ? 7 : 4, 1, true);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
+    g.translate(p.x, p.y, p.z);
+    parts.push(paintGeo(g, (x, y, z, c) => c.copy(tint).lerp(pale, Math.min(1, depth / 3 + 0.2))));
+    if (depth >= (high ? 3 : 2) || r < 0.012) {
+      const tip = new THREE.SphereGeometry(r * 0.8, high ? 6 : 4, 3);
+      tip.translate(end.x, end.y, end.z);
+      parts.push(paintGeo(tip, (x, y, z, c) => c.copy(pale)));
+      return;
+    }
+    const forks = 2 + (rand() < 0.4 ? 1 : 0);
+    for (let k = 0; k < forks; k++) {
+      const d = dir.clone().add(new THREE.Vector3(rand() - 0.5, 0.3, rand() - 0.5).multiplyScalar(0.9)).normalize();
+      grow(end, d, len * (0.6 + rand() * 0.25), r * 0.72, depth + 1);
+    }
+  };
+  // A low, bushy head of many arms (as staghorn and finger corals grow).
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + rand();
+    const foot = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(rand() * 0.12);
+    grow(foot, new THREE.Vector3(Math.cos(a) * 0.8, 1, Math.sin(a) * 0.8).normalize(), 0.12 + rand() * 0.06, 0.05, 0);
+  }
+  const geo = mergeGeometries(parts);
+  geo.computeVertexNormals();
+  const group = new THREE.Group();
+  group.add(mesh(geo, material('coral', { roughness: 0.95 })));
+  return group;
+}
+
+/** A starfish: five tapering, gently arched arms, knobbly on top. */
+export function starfish(seed, detail, colour = '#e0703a') {
+  const rand = seededRandom(seed);
+  const tint = new THREE.Color(colour);
+  const geo = new THREE.CircleGeometry(1, 60, 0, Math.PI * 2);
+  // Push the disc's rim out into five arms, raise the middle, curl the tips.
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const a = Math.atan2(y, x);
+    const d = Math.hypot(x, y);
+    const arm = Math.pow(Math.abs(Math.cos((a * 5) / 2)), 3); // 1 along an arm, 0 between
+    const reach = 0.05 + 0.12 * arm;
+    p.setXYZ(i, Math.cos(a) * d * reach, Math.sin(a) * d * reach, 0);
+  }
+  geo.rotateX(-Math.PI / 2);
+  const top = paintGeo(geo, (x, y, z, c) => c.copy(tint).multiplyScalar(0.85 + 0.25 * Math.sin(x * 140) * Math.sin(z * 140)));
+  const tp = top.attributes.position;
+  for (let i = 0; i < tp.count; i++) {
+    const d = Math.hypot(tp.getX(i), tp.getZ(i));
+    tp.setY(i, 0.025 * Math.max(0, 1 - d / 0.17) + 0.004 * Math.sin(tp.getX(i) * 150) * Math.sin(tp.getZ(i) * 150) + 0.006);
+  }
+  top.computeVertexNormals();
+  const m = mesh(top, material('starfish', { roughness: 0.85, side: THREE.DoubleSide }));
+  m.castShadow = false;
+  const group = new THREE.Group();
+  group.rotation.y = rand() * Math.PI * 2;
+  group.add(m);
+  return group;
+}
+
+/** A small clump of six-sided basalt columns, crisp-edged, dark grey, their tops broken at a slant. */
+export function basalt(seed, detail) {
+  const rand = seededRandom(seed);
+  const parts = [];
+  const grey = new THREE.Color('#4a4d55');
+  const R = 0.28;
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4;
+    const d = i ? R * 1.75 * (1 + (i > 3 ? 0.2 : 0)) : 0;
+    const h = 2.4 * (0.4 + 0.6 * rand()) * (1 - d * 0.4);
+    const g = new THREE.CylinderGeometry(R * 0.97, R, h, 6, 2);
+    const gp = g.attributes.position;
+    const slant = (rand() - 0.5) * 0.6;
+    for (let k = 0; k < gp.count; k++) if (gp.getY(k) > h / 2 - 0.01) gp.setY(k, gp.getY(k) + gp.getX(k) * slant);
+    g.rotateY(Math.PI / 6);
+    g.translate(Math.cos(a) * d, h / 2 - 0.1, Math.sin(a) * d);
+    const shade = 0.8 + rand() * 0.35;
+    parts.push(paintGeo(g, (x, y, z, c) => c.copy(grey).multiplyScalar(shade)));
+  }
+  const geo = mergeGeometries(parts);
+  geo.computeVertexNormals();
+  const group = new THREE.Group();
+  group.add(mesh(geo, material('basaltSmall', { roughness: 0.85, flatShading: true })));
+  return group;
+}
+
 /** The builders, by asset name (realTrees.js looks here first). */
-export const PLANT_BUILDERS = { palm, bamboo, cactus, flower, reed, heather, mushroom };
+export const PLANT_BUILDERS = { palm, bamboo, cactus, flower, reed, heather, mushroom, crystal, coral, starfish, basalt };
