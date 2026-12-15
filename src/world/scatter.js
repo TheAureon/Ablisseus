@@ -12,12 +12,12 @@ import { noise2, seededRandom, smoothstep } from './noise.js';
 import { approxBiomeWeight, biomeIndex } from './biomes.js';
 import { randomIslandPoint } from './islands.js';
 
-function addSway(material, amount, height, thin) {
+function addSway(material, amount, height, thin, fadeAt = 0) {
   const m = material.clone();
   // Keep whatever the material already does to its shader (e.g. recoloured leaves), then add the sway.
   const own = Object.hasOwn(material, 'onBeforeCompile') ? material.onBeforeCompile : null;
   const ownKey = own ? material.customProgramCacheKey() : '';
-  m.customProgramCacheKey = () => `sway|${thin ? 1 : 0}|${ownKey}`;
+  m.customProgramCacheKey = () => `sway|${thin ? 1 : 0}|${fadeAt ? 1 : 0}|${ownKey}`;
   m.onBeforeCompile = (shader) => {
     own?.(shader);
     applyAtmosphere(shader);
@@ -28,8 +28,9 @@ function addSway(material, amount, height, thin) {
     shader.uniforms.uPlantHeight = { value: Math.max(height, 0.05) };
     shader.uniforms.uThin = { value: thin ? 1 : 0 };
     shader.uniforms.uFieldVariation = { value: CONFIG.wind.fieldVariation };
+    shader.uniforms.uFadeAt = { value: fadeAt };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uSway;\nuniform float uWindSpeed;\nuniform vec2 uWindDir;\nuniform float uGustLength;\nuniform float uPlantHeight;\nvarying float vPlantHeight;\nvarying vec2 vField;\nfloat fieldHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat fieldNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fieldHash(i), fieldHash(i + vec2(1.0, 0.0)), f.x), mix(fieldHash(i + vec2(0.0, 1.0)), fieldHash(i + vec2(1.0, 1.0)), f.x), f.y); }')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uSway;\nuniform float uWindSpeed;\nuniform vec2 uWindDir;\nuniform float uGustLength;\nuniform float uPlantHeight;\nuniform float uFadeAt;\nvarying float vPlantHeight;\nvarying vec2 vField;\nfloat fieldHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat fieldNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fieldHash(i), fieldHash(i + vec2(1.0, 0.0)), f.x), mix(fieldHash(i + vec2(0.0, 1.0)), fieldHash(i + vec2(1.0, 1.0)), f.x), f.y); }')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -42,6 +43,8 @@ function addSway(material, amount, height, thin) {
           vec3 windLocal = transpose(mat3(instanceMatrix)) * vec3(uWindDir.x, 0.0, uWindDir.y);
           windLocal /= max(dot(windLocal, windLocal), 1e-5);
           float plantScale = length(instanceMatrix[0].xyz);
+          // (a layer drawn only near you sinks into the ground toward its edge, so it has no hard rim)
+          if (uFadeAt > 0.0) transformed.y *= smoothstep(uFadeAt, uFadeAt * 0.6, distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz, cameraPosition.xz));
         #else
           vec2 plantAt = vec2(0.0);
           vField = vec2(0.5);
@@ -151,7 +154,7 @@ export function flattenTemplate(template, layer = {}) {
     if (layer.sway) {
       (merged ?? geometries[0]).computeBoundingBox();
       // Small plants that don't cast shadows (grass, flowers) are treated as thin and let light through.
-      material = addSway(source, layer.sway, (merged ?? geometries[0]).boundingBox.max.y, !layer.castShadow);
+      material = addSway(source, layer.sway, (merged ?? geometries[0]).boundingBox.max.y, !layer.castShadow, layer.fade ? (layer.drawDistance ?? 0) * CONFIG.render.drawDistanceScale : 0);
     }
     // Geometries with mismatched attributes can't be welded; keep them separate.
     for (const geometry of merged ? [merged] : geometries) parts.push({ geometry, material });
@@ -259,6 +262,7 @@ export function createScatter(templates, trails, renderer = null) {
     const lodScale = template.userData.lodScale ?? 1; // (bushes switch sooner than trees)
     const looks = variants
       ? variants.map((v) => {
+          if (v.lodDistance && layer.lowDetail) return [{ parts: flattenTemplate(v.low, layer) }]; // (a light layer: always the simpler clumps)
           if (v.lodDistance) return [{ parts: flattenTemplate(v.high, layer), to: v.lodDistance }, { parts: flattenTemplate(v.low, layer), from: v.lodDistance }]; // grass: two levels
           const levels = [
             { parts: flattenTemplate(v.high, layer), to: R.treeDetailDistance * lodScale },

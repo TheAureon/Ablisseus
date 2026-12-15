@@ -393,6 +393,11 @@ export const CONFIG = {
     { biome: 'marsh',    asset: 'willow',      count: 190,   height: [0.8, 10], maxSlope: 0.3,  scale: [0.9, 1.7], sway: 0.02, colorJitter: 0.2, castShadow: true },
     { biome: 'marsh',    asset: 'glowcap',     count: 900,   height: [0.4, 8],  maxSlope: 0.4,  scale: [0.7, 1.6], cluster: { scale: 0.05, threshold: 0.15 }, colorJitter: 0.1, drawDistance: 120 },
     { biome: 'marsh',    asset: 'grassDark',   count: 5000,  height: [0.6, 10], maxSlope: 0.4,  scale: [0.9, 1.8], cluster: { scale: 0.03, threshold: -0.2 }, sway: 0.2, colorJitter: 0.3, drawDistance: 150 },
+    // (Kept last: each layer's random placement follows its place in this list, so adding one
+    // anywhere else would move every plant after it.)
+    // The sward: short grass everywhere between the taller tufts, so the meadow is a carpet
+    // that hides the soil rather than a lawn dotted with clumps. Drawn only near you.
+    { biome: 'meadow',  asset: 'grass',       count: 160000, height: [1.2, 30], maxSlope: 0.45, scale: [0.4, 0.75], sway: 0.2, colorJitter: 0.35, drawDistance: 38, lowDetail: true, fade: true },
   ],
 
   // ── Natural landmarks ─────────────────────────────────────────────────────
