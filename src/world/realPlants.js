@@ -541,15 +541,16 @@ export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', 
   const lean = (rand() - 0.5) * 0.12;
   // The stalk: a lathe, a little bulbous at the foot.
   const stalkPts = [];
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6;
+  const rings = size > 3 ? 4 : 1; // (giant ones: small triangles, so their shading stays smooth)
+  for (let i = 0; i <= 6 * rings; i++) {
+    const t = i / (6 * rings);
     stalkPts.push(new THREE.Vector2((0.045 + 0.03 * Math.pow(1 - t, 3)) * size, t * stalkH));
   }
   const stalk = new THREE.LatheGeometry(stalkPts, sides);
   // The cap: a dome whose rim curls slightly under.
   const capPts = [];
-  for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
+  for (let i = 0; i <= 10 * rings; i++) {
+    const t = i / (10 * rings);
     const a = t * Math.PI * 0.55;
     capPts.push(new THREE.Vector2(Math.sin(a) * capR * (1 - 0.06 * t * t), stalkH + Math.cos(a) * capH - capH * 0.35 * t * t * t));
   }
