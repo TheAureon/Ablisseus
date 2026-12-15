@@ -51,6 +51,26 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = { neutral: THREE.NeutralToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping }[CONFIG.render.toneMapping] ?? THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = CONFIG.render.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// Smooth shadow edges. three.js scatters its 5 shadow samples with per-pixel noise,
+// meant to be averaged away over frames; without that, every penumbra shows a dotted
+// screen-door pattern. A fixed 3×3 tent of hardware-filtered taps gives the same soft
+// edge, smoothly.
+{
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  const from = chunk.indexOf('float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;'); // (the shipped chunk has its comments stripped)
+  const to = chunk.indexOf(') * 0.2;', from);
+  if (from > 0 && to > from) {
+    THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, from) + `vec2 step = radius * 0.66;
+				shadow = 0.0;
+				for ( int i = -1; i <= 1; i ++ ) {
+					for ( int j = -1; j <= 1; j ++ ) {
+						float w = ( 2.0 - abs( float( i ) ) ) * ( 2.0 - abs( float( j ) ) ); // tent: 4 at the centre, 1 in the corners
+						shadow += w * texture( shadowMap, vec3( shadowCoord.xy + vec2( float( i ), float( j ) ) * step, shadowCoord.z ) );
+					}
+				}
+				shadow /= 16.0;` + chunk.slice(to + ') * 0.2;'.length);
+  }
+}
 // The sun's shadows are never redrawn automatically: left to itself, every pass that draws the world
 // (ambient occlusion's included) would redraw them, drawing every shadow twice for the same picture.
 // With shadowCache, the world's shadows are baked: drawn once into the shadow map and then reused, frame
