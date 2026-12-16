@@ -162,6 +162,45 @@ export function flattenTemplate(template, layer = {}) {
   return parts;
 }
 
+/**
+ * Each tree (or rock, or grass clump) is drawn at exactly one level of detail, chosen by its own
+ * distance from you. Chunks of land only decide roughly what might be needed (a chunk is drawn
+ * while any of it is within a level's distances); the graphics chip then skips every tree in it
+ * whose own distance belongs to another level. Before, the whole chunk switched at once: trees
+ * up to ~35 m away were drawn at full detail (where 14 m was asked for), and trees in the 110 m
+ * chunk you stand in, beyond the near ones, weren't drawn at all.
+ */
+const lodClip = { value: 1 }; // (for tree pictures: 0 while the mirror views draw, which show only those, see treesForMirror)
+const alwaysClip = { value: 1 };
+function withinRange(material, near, far, clip) {
+  const m = material.clone();
+  const own = material.onBeforeCompile; // (its own, or the shared one that adds the atmosphere)
+  const ownKey = material.customProgramCacheKey();
+  m.customProgramCacheKey = () => `lod|${ownKey}`;
+  const scale = () => CONFIG.render.drawDistanceScale;
+  m.userData.lodRange = [near, far]; // (for the performance readout's count of what is really drawn)
+  m.onBeforeCompile = (shader, renderer) => {
+    own.call(m, shader, renderer);
+    shader.uniforms.uLodNear = { get value() { return near * scale(); } };
+    shader.uniforms.uLodFar = { get value() { return far * scale(); } };
+    shader.uniforms.uLodClip = clip;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uLodNear;\nuniform float uLodFar;\nuniform float uLodClip;')
+      .replace(
+        '#include <project_vertex>',
+        `#ifdef USE_INSTANCING
+          {
+            float lodD = distance((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, cameraPosition.xz);
+            if (uLodClip > 0.5 && (lodD < uLodNear || lodD >= uLodFar)) transformed = vec3(0.0); // (another level draws this one)
+          }
+        #endif
+        #include <project_vertex>`,
+      );
+  };
+  return m;
+}
+const ranged = (parts, near, far, clip = alwaysClip) => parts.map((p) => ({ geometry: p.geometry, material: withinRange(p.material, near, far, clip) }));
+
 /** One InstancedMesh per part, holding the given items. */
 // Leaf pre-pass materials: one per leaf material, shared by every chunk.
 const prepassOf = new Map();
@@ -295,7 +334,10 @@ export function createScatter(templates, trails, renderer = null) {
     // actually close are drawn in full), large ones for the rest (fewer draw calls).
     const levelCount = Math.max(...looks.map((l) => l.length));
     for (let l = 0; l < levelCount; l++) {
-      const cell = l === 0 && levelCount > 1 ? R.detailChunkSize : size;
+      // (trees' lighter version too: it is only drawn up to where they turn into pictures, so small
+      // chunks keep the trees sent to the graphics chip to the ones that may be drawn)
+      const beforePictures = looks.some((lv) => lv[l + 1]?.impostor);
+      const cell = (l === 0 && levelCount > 1) || beforePictures ? R.detailChunkSize : size;
       const cells = new Map();
       for (const item of items) {
         const key = Math.floor(item.x / cell) + ',' + Math.floor(item.z / cell) + ',' + variantOf(item);
@@ -309,9 +351,11 @@ export function createScatter(templates, trails, renderer = null) {
         // Full-detail trees cast no shadow themselves: their lighter version stands in for them in the
         // shadow pass only (soft shadows don't show the difference; it halves the cost of nearby trees).
         const proxied = l === 0 && looks[v].length === 3 && layer.castShadow && R.lightShadows;
-        const chunk = buildInstances(level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_, R.leafPrepass && l === 0 && looks[v].length === 3);
+        const multi = looks[v].length > 1;
+        if (multi) level.drawParts ??= ranged(level.parts, level.from ?? 0, level.to ?? 1e9, level.impostor ? lodClip : alwaysClip);
+        const chunk = buildInstances(multi ? level.drawParts : level.parts, level.impostor ? { castShadow: false, colorJitter: layer.colorJitter } : proxied ? { ...layer, castShadow: false } : layer, group_, R.leafPrepass && l === 0 && looks[v].length === 3);
         chunk.name = `scatter:${layer.asset}${l === 0 ? '' : level.impostor ? ':impostor' : ':far'}`;
-        chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, impostor: !!level.impostor, tree: looks[v].length === 3 };
+        chunk.userData = { x: (cx + 0.5) * cell, z: (cz + 0.5) * cell, reach: cell * 0.71, count: group_.length, drawDistance: Math.min(level.to ?? Infinity, drawDistance), nearDistance: level.from, perTree: multi, impostor: !!level.impostor, tree: looks[v].length === 3 };
         noteCasters(chunk);
         chunks.push(chunk);
         group.add(chunk);
@@ -360,8 +404,11 @@ export function updateScatter(cameraPosition) {
     const d = chunk.userData;
     const reach = d.reach ?? CONFIG.render.chunkSize * 0.71; // half a chunk's diagonal
     const dist = Math.hypot(d.x - cameraPosition.x, d.z - cameraPosition.z);
-    // (each level takes over where the one before stops: by whole chunks, so they never double up)
-    const visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && dist - reach < d.nearDistance * scale);
+    // A chunk of one level of detail is drawn while any of it lies within that level's distances
+    // (its trees are then sorted out one by one, see withinRange); otherwise each level takes over
+    // where the one before stops, by whole chunks.
+    const nearEdge = d.perTree ? dist + reach : dist - reach;
+    const visible = dist - reach < d.drawDistance * scale && !(d.nearDistance !== undefined && nearEdge < d.nearDistance * scale);
     if (visible !== chunk.visible) {
       chunk.userData.castsShadow ??= chunk.children.some((m) => m.castShadow);
       if (chunk.userData.castsShadow) changed = true;
@@ -415,6 +462,7 @@ export function updateShadowCasters(focus, lightDir, R = CONFIG.render.shadowDis
  */
 const mirrorRestore = [];
 export function treesForMirror(on) {
+  lodClip.value = on ? 0 : 1;
   if (!on) {
     for (const [chunk, visible] of mirrorRestore) chunk.visible = visible;
     mirrorRestore.length = 0;
