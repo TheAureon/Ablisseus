@@ -41,6 +41,7 @@ const BUILT_IN = {
 };
 
 import { CONFIG } from './config.js';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { growTrees } from './world/realTrees.js';
 import { growGrass } from './world/realGrass.js';
 import { ROCK_BUILDERS } from './world/realRocks.js';
@@ -49,7 +50,7 @@ import { CAMP_BUILDERS } from './world/realCamp.js';
 export const ASSETS = {
   pine:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.pine },
   tree:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.tree },
-  rock:   { model: 'models/rock_moss_b.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rock },
+  rock:   { model: 'models/rock_moss_b.glb', far: 0.15, fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.rock },
   grass:  { model: null, grass: ['#3f6a2e', '#b4c878'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.grass },
   flower: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.flower },
 
@@ -60,8 +61,8 @@ export const ASSETS = {
   treeBlossom: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#f3b3cf', '#5a4038') },
   cactus:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.cactus },
   bush:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bush },
-  rockSand:    { model: 'models/rock_coast_a.glb', fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
-  rockSnow:    { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
+  rockSand:    { model: 'models/rock_coast_a.glb', far: 0.15, fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
+  rockSnow:    { model: 'models/rock_a.glb', far: 0.15, fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
   grassDark:   { model: null, grass: ['#29472c', '#76a05e'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#33583a', '#6f9a5a') },
   grassDry:    { model: null, grass: ['#7f6a34', '#e0c886', { height: 0.5, seeds: 2 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#9a7f3a', '#e3c873') },
   grassPale:   { model: null, grass: ['#5b8a56', '#d3e6b4'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#6f9f6a', '#cfe6b0') },
@@ -74,7 +75,7 @@ export const ASSETS = {
   lavender:    { model: null, grass: ['#4d6a3c', '#9d86d6', { height: 0.5, seeds: 3 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#5d7a45', '#a78be0') },
   heather:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#9a6fb5') },
   basalt:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.basalt },
-  rockAsh:     { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#3a3636') },
+  rockAsh:     { model: 'models/rock_a.glb', far: 0.15, fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#3a3636') },
   emberBush:   { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#b5432e') },
   reed:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.reed },
   willow:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#9fb86a', '#5c5040') },
@@ -82,11 +83,11 @@ export const ASSETS = {
 
   // The small islands' plants and rocks
   crystal:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.crystal },
-  rockSlate:    { model: 'models/rock_a.glb', fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#45424f') },
+  rockSlate:    { model: 'models/rock_a.glb', far: 0.15, fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#45424f') },
   mushroom:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.mushroom },
   mushroomTall: { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.mushroomTall },
   hoodoo:       { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rockSpire('#b05a3a') },
-  rockRed:      { model: 'models/boulder_red_a.glb', fit: 2.0, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#a8553a') },
+  rockRed:      { model: 'models/boulder_red_a.glb', far: 0.15, fit: 2.0, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#a8553a') },
   bamboo:       { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bamboo },
   treeBirch:    { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#e3bf4a', '#e8e4da') },
   coral:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.coral },
@@ -109,7 +110,7 @@ export const ASSETS = {
   drownedStones:{ model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.stoneCircle('#5d6a63', '#4f7a52') },
 
   // Shoreline
-  driftwood:    { model: 'models/dead_trunk.glb', fit: 2.6, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.driftwood },
+  driftwood:    { model: 'models/dead_trunk.glb', far: 0.15, fit: 2.6, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.driftwood },
   starfish:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.starfish },
   pebble:       { model: 'models/pebble.glb', fit: 0.45, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#9b958c') },
   riverRock:    { model: 'models/rock_a.glb', fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#6b6a64') }, // boulders in and along rivers
@@ -183,9 +184,39 @@ export async function loadAssets() {
       wrapper.name = name;
       wrapper.userData.animations = animations;
       wrapper.add(object);
+      // `far`: a lighter copy for further away, with this share of the triangles (see lighterCopy).
+      if (def.far && def.model && !object.userData.isPlaceholder) {
+        await MeshoptSimplifier.ready;
+        const far = new THREE.Group();
+        far.add(lighterCopy(object, def.far));
+        wrapper.userData.far = far;
+      }
       templates[name] = wrapper;
     }),
   );
 
   return templates;
+}
+
+/**
+ * A copy of a model with fewer triangles, for seeing it from further away: its least visible edges
+ * are folded away first, so the outline and the big shapes stay, and every corner that remains keeps
+ * its own colour, texture and shading. (Rocks: 4,000 triangles near you, about 600 a little further
+ * off, where each is only a few dozen pixels across and the difference can't be seen.)
+ */
+function lighterCopy(object, share) {
+  const copy = object.clone(true);
+  copy.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const geometry = mesh.geometry.clone();
+    const position = geometry.attributes.position;
+    const positions = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i++) positions.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+    const indices = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: position.count }, (_, i) => i);
+    const target = Math.max(3, Math.floor((indices.length * share) / 3) * 3);
+    const [kept] = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.02, []);
+    if (kept.length >= 3) geometry.setIndex(new THREE.BufferAttribute(kept, 1));
+    mesh.geometry = geometry;
+  });
+  return copy;
 }
