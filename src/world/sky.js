@@ -365,7 +365,17 @@ export function createSky(scene, renderer) {
     envScene.add(envGround);
   }
   function refreshSkyLight() {
-    envGround.material.color.copy(state.ambientGround).multiplyScalar(SL.groundBounce * state.ambientIntensity);
+    // The ground below the sky picture: what sunlit land actually sends back up. Grass and soil
+    // reflect about a sixth of the light that falls on them (sun plus sky), in their own colour,
+    // and that bounce is what lights tree trunks, the undersides of leaves and the shaded sides
+    // of everything in a photograph. (The colour is set so that, after the sky light's overall
+    // strength scales the picture, it comes out at that real brightness.)
+    const tint = state.ambientGround;
+    const top = Math.max(tint.r, tint.g, tint.b, 1e-4);
+    const onGround = Math.max(lightDir.y, 0) * state.lightIntensity + state.ambientIntensity * 2.0; // sun (or moon) + sky
+    const envStrength = Math.max(1e-3, state.ambientIntensity * SL.share * SL.strength);
+    const bounce = (0.16 * onGround / Math.PI) / envStrength * SL.groundBounce;
+    envGround.material.color.copy(tint).multiplyScalar(Math.max(bounce / top, SL.groundBounce * state.ambientIntensity));
     // Every recapture draws into the same picture. Left to itself the generator makes a new one each
     // time and the old one is thrown away: a fresh slab of graphics memory every few seconds, and
     // every material in the world re-checking its lighting setup for the new picture, which showed
