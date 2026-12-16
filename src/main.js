@@ -17,7 +17,7 @@ import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOM
 import { createScatter, createPlacedProps, updateScatter, updateShadowCasters, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
 import { placeLandmarks, createLandmarks } from './world/landmarks.js';
 import { createTrails } from './world/trails.js';
-import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, createSeaMask } from './world/river.js';
+import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, riverRocks, distanceToRiver, nearestRiverLevel, createSeaMask } from './world/river.js';
 import { createCampfires } from './world/campfire.js';
 import { createHorizon } from './world/horizon.js';
 import { nightGlowMaterials } from './placeholders.js';
@@ -156,7 +156,12 @@ const reflectionHidden = [];
 const seaReflection = CONFIG.water.reflections.enabled ? createSeaReflection(renderer, scene, camera, reflectionHidden) : null;
 /** Draws the world mirrored in the sea, when the sea is in view. */
 function createSeaReflectionFrame(level) {
-  if (!seaInView(level)) return seaReflection.update(level, CONFIG.water.reflections.scale, false);
+  // The river reflects from the same mirror view. With a river close by, the mirror is drawn at the
+  // river's own surface (the water beside you matters more than a distant sea, whose far reflection
+  // is then the sky's colour), so the river's banks and trees reflect exactly.
+  const river = riverNear();
+  if (!river && !seaInView(level)) return seaReflection.update(level, CONFIG.water.reflections.scale, false);
+  if (river) level = nearestRiverLevel(seaSight.from.x, seaSight.from.z) ?? level;
   treesForMirror(true); // (trees as their pictures only: cheap, and at the mirror's resolution the same)
   seaReflection.update(level, CONFIG.water.reflections.scale);
   treesForMirror(false);
@@ -168,6 +173,10 @@ function createSeaReflectionFrame(level) {
 // Errs toward yes: the land is taken as half a metre lower than it is, and a sight line that slips
 // between two steps over a ridge counts as reaching the sea. Once the sea is seen, it is only
 // checked again every few frames.
+function riverNear() {
+  camera.getWorldPosition(seaSight.from);
+  return rivers.length > 0 && distanceToRiver(seaSight.from.x, seaSight.from.z) < 35;
+}
 const seaSight = { visible: true, wait: 0, from: new THREE.Vector3(), point: new THREE.Vector3(), dir: new THREE.Vector3() };
 function seaInView(level) {
   const s = seaSight;
@@ -213,7 +222,7 @@ if (tidePools.length) scene.add(createPlacedProps(templates.rockPool, 'rockPool'
 for (const [asset, placements] of Object.entries(trails.props)) {
   if (placements.length) scene.add(createPlacedProps(templates[asset], asset, placements, { drawDistance: 380 }));
 }
-const riverWater = createRiverWater(heightTexture);
+const riverWater = createRiverWater(heightTexture, seaReflection);
 scene.add(riverWater.object, createBridges(trails.bridges), createTunnels());
 const bridgeMids = trails.bridges.map((b) => ({ x: (b.ax + b.bx) / 2, z: (b.az + b.bz) / 2 }));
 scene.add(createPlacedProps(templates.riverRock, 'riverRock', riverRocks(bridgeMids), { drawDistance: 260 }));

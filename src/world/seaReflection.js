@@ -25,6 +25,7 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     uReflectMap: { value: target.texture },
     uReflectMatrix: { value: textureMatrix },
     uReflectOn: { value: 0 },
+    uReflectLevel: { value: 0 }, // (the height of the plane it mirrors in: the sea, or a river near you)
   };
 
   /** Draws the mirrored view. `level`: the sea's surface height now; `scale`: resolution share;
@@ -84,6 +85,7 @@ export function createSeaReflection(renderer, scene, camera, hidden = []) {
     renderer.shadowMap.needsUpdate = pending;
     hidden.forEach((o, i) => (o.visible = shown[i]));
     uniforms.uReflectOn.value = 1;
+    uniforms.uReflectLevel.value = level;
   }
 
   return { uniforms, update, disable: () => (uniforms.uReflectOn.value = 0) };

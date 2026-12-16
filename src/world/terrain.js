@@ -874,7 +874,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
   };
   uniforms.uRiverMask.value.needsUpdate = true;
   // Mirror image of the world above (seaReflection.js); without it, the sea reflects only the sky's colour.
-  Object.assign(uniforms, reflection?.uniforms ?? { uReflectMap: { value: null }, uReflectMatrix: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 } });
+  Object.assign(uniforms, reflection?.uniforms ?? { uReflectMap: { value: null }, uReflectMatrix: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uReflectLevel: { value: 0 } });
 
   const material = new THREE.MeshStandardMaterial({ color: w.color, transparent: true, opacity: w.opacity, roughness: 0.16, metalness: 0.1 });
   const waveFunction = /* glsl */ `
@@ -924,6 +924,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         uniform sampler2D uRiverMask;
         uniform sampler2D uReflectMap;
         uniform float uReflectOn;
+        uniform float uReflectLevel;
         varying vec4 vReflect;
         float waterFoam = 0.0;
         float waterDepth = 10.0;
@@ -993,7 +994,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float glance = (0.02 + 0.98 * pow(1.0 - cosV, 5.0)) * uReflection * (1.0 - waterFoam);
         // What it mirrors: the world above (the mirrored view, shifted by the ripples), or the sky's colour.
         vec3 mirrored = uSkyColor;
-        if (uReflectOn > 0.5) {
+        if (uReflectOn > 0.5 && abs(uReflectLevel - vWater.y) < 1.5) { // (not while it mirrors a river's surface)
           vec3 nW = (vec4(normal, 0.0) * viewMatrix).xyz; // (view → world)
           vec4 ruv = vReflect;
           ruv.xy += nW.xz * 0.6 * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6);

@@ -138,6 +138,12 @@ export function riverWaterAt(x, z) {
   return n.seg && n.d < n.hw * 1.1 ? n.s : -Infinity;
 }
 
+/** The water level of the nearest river (within about 40 m), or null. */
+export function nearestRiverLevel(x, z) {
+  const n = nearest(x, z);
+  return n.seg ? n.s : null;
+}
+
 /** How far (metres) the nearest river's edge is, up to about 40 m (Infinity beyond). */
 export function distanceToRiver(x, z) {
   const n = nearest(x, z);
@@ -778,6 +784,10 @@ function waterMaterial(heightTexture, uniforms) {
         uniform float uShallowDepth;
         uniform float uFoam;
         uniform vec3 uSkyColor;
+        uniform sampler2D uReflectMap;
+        uniform mat4 uReflectMatrix;
+        uniform float uReflectOn;
+        uniform float uReflectLevel;
         uniform float uReflection;
         uniform float uGlitter;
         uniform float uRipple;
@@ -841,8 +851,23 @@ function waterMaterial(heightTexture, uniforms) {
       .replace(
         '#include <opaque_fragment>',
         `// Fresnel (Schlick), as on the sea: little mirrored looking down, most at a glancing angle.
-        float glance = (0.02 + 0.98 * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 5.0)) * uReflection * (1.0 - waterFoam);
-        outgoingLight = mix(outgoingLight, uSkyColor, glance);
+        // (Judged against a gentler normal than the ripples': a river's surface is mostly flat, so the
+        // small ripples shouldn't tip it towards looking straight down and kill the reflection.)
+        vec3 calmN = normalize(mix((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, normal, 0.35));
+        float glance = (0.02 + 0.98 * pow(1.0 - max(dot(calmN, normalize(vViewPosition)), 0.0), 5.0)) * uReflection * (1.0 - waterFoam);
+        // What it mirrors: the banks, trees and sky. The sea's mirror view (the world seen from below
+        // the sea's surface) holds them; the river lies a little higher, so look up along the
+        // reflected ray, a typical bank's distance away, and find that spot in the mirror view.
+        vec3 mirrored = uSkyColor;
+        // (near the river the mirror view is drawn at the river's own surface; elsewhere it is the
+        // sea's, and the river keeps the sky where its water lies too far above that plane)
+        float onPlane = uReflectOn * (1.0 - smoothstep(0.8, 2.0, abs(vWet.y - uReflectLevel)));
+        if (onPlane > 0.01) {
+          vec4 ruv = uReflectMatrix * vec4(vWet, 1.0);
+          ruv.xy += rippled.xz * 0.12 * ruv.w; // (a light shimmer: a calm river mirrors its banks clearly)
+          mirrored = mix(uSkyColor, texture2DProj(uReflectMap, ruv).rgb, onPlane);
+        }
+        outgoingLight = mix(outgoingLight, mirrored, clamp(glance * 1.25, 0.0, 1.0));
         diffuseColor.a = max(diffuseColor.a, glance * vFade);
         // Glitter: here and there a ripple throws the sun straight back at you.
         vec3 sunView = (viewMatrix * vec4(uFogSunDir, 0.0)).xyz;
@@ -857,10 +882,11 @@ function waterMaterial(heightTexture, uniforms) {
 
 
 /** The flowing water surface along every river. Returns { object, update(time) }. */
-export function createRiverWater(heightTexture) {
+/** @param reflection the sea's mirror view (seaReflection.js), shared: the river reflects from it too */
+export function createRiverWater(heightTexture, reflection = null) {
   const group = new THREE.Group();
   group.name = 'rivers';
-  const uniforms = { uTime: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, ...(reflection?.uniforms ?? { uReflectMap: { value: null }, uReflectMatrix: { value: new THREE.Matrix4() }, uReflectOn: { value: 0 }, uReflectLevel: { value: 0 } }) };
   if (!rivers.length) return { object: group, update() {} };
   const positions = [];
   const flows = [];
