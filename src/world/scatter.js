@@ -493,8 +493,48 @@ export function updateScatter(cameraPosition) {
       if (chunk.userData.castsShadow) changed = true;
     }
     chunk.visible = visible;
+    if (visible && d.perTree && !d.impostor && !d.shadowProxy && dist - reach < NEAR_FIRST_WITHIN) nearestFirst(chunk, cameraPosition);
   }
   return changed; // (true when something that casts a shadow came or went)
+}
+
+/**
+ * Nearby plants are drawn nearest first. Leaves are cut-outs, so the graphics chip can't know in
+ * advance which parts of a leaf card are see-through: drawn far-to-near, every leaf behind is
+ * fully lit and coloured and then painted over by the leaves in front, layer after layer. Drawn
+ * near-to-far, the chip already knows what's in front and skips the hidden leaves behind it before
+ * doing any work on them. The picture is the same; only the order of drawing changes. (Chunks are
+ * already drawn nearest first; this orders the trees within each, again whenever you have moved
+ * a few metres.)
+ */
+const NEAR_FIRST_WITHIN = 90; // metres
+const NEAR_FIRST_STEP = 3; // re-sort after you move this far
+function nearestFirst(chunk, camera) {
+  const d = chunk.userData;
+  if (d.sortedAt && Math.hypot(d.sortedAt.x - camera.x, d.sortedAt.z - camera.z) < NEAR_FIRST_STEP) return;
+  (d.sortedAt ??= { x: 0, z: 0 }).x = camera.x;
+  d.sortedAt.z = camera.z;
+  const first = chunk.children[0];
+  if (!first?.isInstancedMesh || first.count < 2) return;
+  const m = first.instanceMatrix.array;
+  const n = first.count;
+  const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) dist[i] = (m[i * 16 + 12] - camera.x) ** 2 + (m[i * 16 + 14] - camera.z) ** 2;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => dist[a] - dist[b]);
+  if (order.every((v, i) => v === i)) return;
+  // (every part of the plant, bark and leaves, keeps the same order; some parts share one list)
+  const lists = new Set();
+  for (const mesh of chunk.children) {
+    if (!mesh.isInstancedMesh) continue;
+    lists.add(mesh.instanceMatrix);
+    if (mesh.instanceColor) lists.add(mesh.instanceColor);
+  }
+  for (const list of lists) {
+    const size = list.itemSize;
+    const from = list.array.slice(0, n * size);
+    for (let i = 0; i < n; i++) list.array.set(from.subarray(order[i] * size, order[i] * size + size), i * size);
+    list.needsUpdate = true;
+  }
 }
 
 /**
