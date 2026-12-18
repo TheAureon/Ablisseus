@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8" /><title>Model preview</title><style>body{margin:0;background:#9fb4c8}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const names = (new URLSearchParams(location.search).get('m') ?? 'fire_pit').split(',');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9fb4c8');
+scene.add(new THREE.HemisphereLight('#cfe0ff', '#6b5a40', 1.2));
+const sun = new THREE.DirectionalLight('#fff3dd', 2.6); sun.position.set(3, 5, 2); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: '#6d5a42' }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 100);
+const loader = new GLTFLoader();
+let x = 0, maxH = 0;
+const items = await Promise.all(names.map((n) => loader.loadAsync(`/models/${n}.glb`)));
+for (const g of items) {
+  const o = g.scene; const box = new THREE.Box3().setFromObject(o); const size = box.getSize(new THREE.Vector3());
+  console.log('SIZE', size.x.toFixed(2), size.y.toFixed(2), size.z.toFixed(2));
+  o.position.set(x - box.min.x, -box.min.y, -(box.min.z + box.max.z) / 2); x += size.x + 0.3; maxH = Math.max(maxH, size.y);
+  o.traverse((m) => m.isMesh && console.log('SIZE mesh', m.name, m.material.name, 'transparent', m.material.transparent, 'opacity', m.material.opacity, 'map', !!m.material.map, 'emissive', m.material.emissive?.getHexString(), 'tris', (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3));
+  scene.add(o);
+}
+const cx = x / 2, d = Math.max(x, maxH) * 1.6;
+camera.position.set(cx, maxH * 0.9 + d * 0.35, d); camera.lookAt(cx, maxH * 0.35, 0);
+renderer.render(scene, camera);
+window.DONE = true;
+</script></body></html>

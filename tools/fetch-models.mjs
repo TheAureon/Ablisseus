@@ -40,6 +40,9 @@ export const MODELS = [
   ['dandelion_01', 'dandelion', 1200, 512],
   ['dry_branches_medium_01', 'dry_branches', 2000, 512],
   ['moss_01', 'moss', 1500, 512],
+  // Camp
+  ['stone_fire_pit', 'fire_pit', 3900, 1024],
+  ['wooden_lantern_01', 'lantern', 4000, 1024],
 ];
 
 const OUT = path.resolve('models');

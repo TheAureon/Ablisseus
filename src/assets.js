@@ -26,6 +26,8 @@ import * as placeholders from './placeholders.js';
 import boulder_red_a_glb from '../models/boulder_red_a.glb?url';
 import dead_trunk_glb from '../models/dead_trunk.glb?url';
 import fern_glb from '../models/fern.glb?url';
+import fire_pit_glb from '../models/fire_pit.glb?url';
+import lantern_glb from '../models/lantern.glb?url';
 import pebble_glb from '../models/pebble.glb?url';
 import rock_a_glb from '../models/rock_a.glb?url';
 import rock_coast_a_glb from '../models/rock_coast_a.glb?url';
@@ -34,6 +36,8 @@ const BUILT_IN = {
   'models/boulder_red_a.glb': boulder_red_a_glb,
   'models/dead_trunk.glb': dead_trunk_glb,
   'models/fern.glb': fern_glb,
+  'models/fire_pit.glb': fire_pit_glb,
+  'models/lantern.glb': lantern_glb,
   'models/pebble.glb': pebble_glb,
   'models/rock_a.glb': rock_a_glb,
   'models/rock_coast_a.glb': rock_coast_a_glb,
@@ -139,6 +143,20 @@ export async function loadAssets() {
     for (const [name, def] of Object.entries(ASSETS)) if (def.grass && !def.model) grown[name] = { variants: growGrass(def.grass[0], def.grass[1], { ...def.grass[2], lodDistance: CONFIG.render.grassDetailDistance, cards: CONFIG.render.grassCards }) };
   }
 
+  // Scanned parts the camp furniture is built round (realCamp.js): the fire pit and the lantern.
+  const campParts = {};
+  if (CONFIG.render.realisticTrees) {
+    await Promise.all(
+      [['firePit', 'models/fire_pit.glb'], ['lantern', 'models/lantern.glb']].map(async ([key, file]) => {
+        try {
+          campParts[key] = (await loader.loadAsync(BUILT_IN[file])).scene;
+        } catch (err) {
+          console.warn(`[assets] Could not load "${file}"; built in code instead.`, err);
+        }
+      }),
+    );
+  }
+
   await Promise.all(
     Object.entries(ASSETS).map(async ([name, def]) => {
       let object = null;
@@ -164,7 +182,7 @@ export async function loadAssets() {
       }
       // Realistic rock landmarks, sculpted at load (realRocks.js).
       if (!object && CONFIG.render.realisticTrees && ROCK_BUILDERS[name]) object = ROCK_BUILDERS[name]();
-      if (!object && CONFIG.render.realisticTrees && CAMP_BUILDERS[name]) object = CAMP_BUILDERS[name]();
+      if (!object && CONFIG.render.realisticTrees && CAMP_BUILDERS[name]) object = CAMP_BUILDERS[name](campParts);
       if (!object) {
         object = def.placeholder();
         object.userData.isPlaceholder = true;

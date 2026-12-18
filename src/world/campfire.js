@@ -46,7 +46,7 @@ export function createCampfires(template, positions) {
         vec3 p = uOrigin + vec3(cos(angle) * (0.1 + life * 0.5), 0.5 + life * 3.2, sin(angle) * (0.1 + life * 0.5));
         vec4 mv = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = (1.0 - life) * 60.0 / max(-mv.z, 1.0);
+        gl_PointSize = max(1.5, (1.0 - life) * 16.0 / max(-mv.z, 1.0)); // (sparks: specks, not balls)
         vLife = life;
       }`,
     fragmentShader: /* glsl */ `
@@ -61,8 +61,55 @@ export function createCampfires(template, positions) {
   embers.frustumCulled = false;
   group.add(embers);
 
+  // Smoke: soft grey puffs rising from the nearest fire, widening and thinning, drifting downwind.
+  const puffs = 26;
+  const puffSeeds = new Float32Array(puffs * 3);
+  for (let i = 0; i < puffSeeds.length; i++) puffSeeds[i] = Math.random();
+  const smokeGeo = new THREE.BufferGeometry();
+  smokeGeo.setAttribute('position', new THREE.BufferAttribute(puffSeeds, 3));
+  const wind = new THREE.Vector2(...CONFIG.wind.direction).normalize();
+  const smokeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uFade: { value: 0 }, uWind: { value: wind }, uLight: { value: new THREE.Color(1, 1, 1) } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uOrigin;
+      uniform vec2 uWind;
+      varying float vLife;
+      varying float vSeed;
+      void main() {
+        float life = fract(uTime * 0.07 * (0.8 + position.x * 0.4) + position.y);
+        float rise = life * 5.5;
+        vec3 p = uOrigin + vec3(uWind.x * rise * 0.5 + (position.z - 0.5) * 0.4 * life, 0.6 + rise, uWind.y * rise * 0.5 + (position.x - 0.5) * 0.4 * life);
+        p.x += sin(uTime * 0.5 + position.z * 9.0) * 0.25 * life;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = (0.35 + life * 2.2) * projectionMatrix[1][1] * 420.0 / max(-mv.z, 0.5);
+        vLife = life;
+        vSeed = position.z;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uFade;
+      uniform vec3 uLight;
+      varying float vLife;
+      varying float vSeed;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        float d = length(q);
+        // (a soft, slightly lumpy blob)
+        float lump = 0.06 * sin(atan(q.y, q.x) * 3.0 + vSeed * 20.0);
+        float a = smoothstep(0.5, 0.0, d + lump) * smoothstep(0.0, 0.12, vLife) * (1.0 - vLife) * 0.16 * uFade;
+        gl_FragColor = vec4(uLight * vec3(0.62, 0.62, 0.64), a);
+      }`,
+  });
+  const smoke = new THREE.Points(smokeGeo, smokeMat);
+  smoke.frustumCulled = false;
+  smoke.renderOrder = 2;
+  group.add(smoke);
+
   /** @returns distance from the player to the nearest fire (Infinity if none) */
-  function update(time, playerPosition) {
+  function update(time, playerPosition, night = 1) {
     let nearest = null;
     let nearestDistance = Infinity;
     for (const fire of fires) {
@@ -84,13 +131,19 @@ export function createCampfires(template, positions) {
       // Fade the light and embers out with distance so switching fires is invisible.
       const fade = 1 - THREE.MathUtils.smoothstep(nearestDistance, c.lightFadeDistance * 0.5, c.lightFadeDistance);
       const flicker = 0.82 + Math.sin(time * 9 + nearest.phase) * 0.1 + Math.sin(time * 23.1) * 0.08;
-      light.position.set(nearest.x, nearest.y + 0.9, nearest.z);
-      light.intensity = c.lightIntensity * flicker * fade;
+      light.position.set(nearest.x, nearest.y + 1.1, nearest.z);
+      // (by day the sun drowns a fire's light, as it does in life; it only fills the camp after dark)
+      light.intensity = c.lightIntensity * flicker * fade * THREE.MathUtils.lerp(c.dayLight ?? 1, 1, night);
       light.visible = fade > 0.001;
       emberMat.uniforms.uTime.value = time;
       emberMat.uniforms.uOrigin.value.set(nearest.x, nearest.y, nearest.z);
       emberMat.uniforms.uFade.value = fade;
       embers.visible = fade > 0.001;
+      smokeMat.uniforms.uTime.value = time;
+      smokeMat.uniforms.uOrigin.value.set(nearest.x, nearest.y, nearest.z);
+      smokeMat.uniforms.uFade.value = fade;
+      smokeMat.uniforms.uLight.value.setScalar(THREE.MathUtils.lerp(1, 0.18, night)); // (lit by the sky: grey by day, dim at night)
+      smoke.visible = fade > 0.001;
     }
     return nearestDistance;
   }

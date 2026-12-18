@@ -486,6 +486,7 @@ export const CONFIG = {
   campfire: {
     lightColor: '#ff9a4a',
     lightIntensity: 26,
+    dayLight: 0.08, // share of that by day, when sunlight drowns it
     lightRange: 24, // metres the firelight reaches
     lightFadeDistance: 90, // beyond this the nearest fire's light and embers are off
     embers: 28,

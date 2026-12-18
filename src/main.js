@@ -642,7 +642,7 @@ function frameLoop() {
 
   // Campfires, lanterns and the soundscape all follow where you are and the hour.
   const night = sky.state.stars ?? 0;
-  const fireDistance = campfires.update(elapsed, player.position);
+  const fireDistance = campfires.update(elapsed, player.position, night);
   for (const material of nightGlowMaterials) material.emissiveIntensity = THREE.MathUtils.lerp(CONFIG.lanterns.dayGlow, CONFIG.lanterns.nightGlow, night);
   surroundings.timer -= dt;
   if (surroundings.timer <= 0) {

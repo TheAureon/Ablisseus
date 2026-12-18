@@ -7,6 +7,54 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seededRandom } from './noise.js';
 import { nightGlowMaterials } from '../placeholders.js';
+// Photographs (Poly Haven, CC0): a tree's bark and old weathered planks, each with its relief (normal map).
+import barkPhoto from './textures/bark.jpg';
+import barkRelief from './textures/bark_n.jpg';
+import planksPhoto from './textures/planks.jpg';
+import planksRelief from './textures/planks_n.jpg';
+import canvasRelief from './textures/canvas_n.jpg'; // (a rough linen's weave)
+
+const photoLoader = new THREE.TextureLoader();
+const photoCache = {};
+/** A photograph tiled `rx` × `ry` times (turned a quarter round if `turn`), loaded once per tiling. */
+function photo(url, rx, ry, colour = true, turn = false) {
+  const key = `${url}|${rx}|${ry}|${turn}`;
+  if (photoCache[key]) return photoCache[key];
+  const base = (photoCache[url] ??= photoLoader.load(url));
+  const t = base.clone(); // (shares the picture; its own tiling)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  if (turn) t.rotation = Math.PI / 2;
+  t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  base.addEventListener?.('load', () => (t.needsUpdate = true));
+  return (photoCache[key] = t);
+}
+/** Real bark, tiled to suit a log `around` metres round and `along` metres long. */
+function barkMaterial(around, along, tint = '#ffffff', key = '') {
+  const k = `bark|${around.toFixed(2)}|${along.toFixed(2)}|${tint}|${key}`;
+  if (mats[k]) return mats[k];
+  const rx = Math.max(0.25, around / 0.9); // (the photo shows about 0.9 m of bark)
+  const ry = Math.max(0.25, along / 0.9);
+  return (mats[k] = new THREE.MeshStandardMaterial({
+    color: tint,
+    map: photo(barkPhoto, rx, ry),
+    normalMap: photo(barkRelief, rx, ry, false),
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughness: 0.95,
+  }));
+}
+/** Weathered wood: one plank of the photo across `width` metres, the grain running along `length`. */
+function plankMaterial(across = 1, along = 1, turn = false) {
+  const k = `planks|${across}|${along}|${turn}`;
+  if (mats[k]) return mats[k];
+  return (mats[k] = new THREE.MeshStandardMaterial({
+    map: photo(planksPhoto, across, along, true, turn),
+    normalMap: photo(planksRelief, across, along, false, turn),
+    roughness: 0.88,
+  }));
+}
 
 // ── Textures ────────────────────────────────────────────────────────────────
 const textures = {};
@@ -23,66 +71,62 @@ function painted(name, w, h, paint) {
   return (textures[name] = t);
 }
 
-/** Weathered planks: long grain lines and a few knots, greyed by the weather. */
-const woodGrain = () =>
-  painted('wood', 64, 256, (g, w, h, rand) => {
-    g.fillStyle = '#8a6d50';
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 70; i++) {
-      const x = rand() * w;
-      g.strokeStyle = `rgba(${rand() < 0.5 ? '50,35,22' : '170,150,125'},${0.12 + rand() * 0.2})`;
-      g.lineWidth = 0.6 + rand() * 1.4;
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.bezierCurveTo(x + (rand() - 0.5) * 8, h * 0.3, x + (rand() - 0.5) * 8, h * 0.7, x + (rand() - 0.5) * 6, h);
-      g.stroke();
-    }
-    for (let k = 0; k < 2; k++) {
-      const x = rand() * w;
-      const y = rand() * h;
-      g.fillStyle = 'rgba(45,30,18,0.55)';
-      g.beginPath();
-      g.ellipse(x, y, 2.5, 6, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
-
-/** Bark: rough vertical ridges and furrows. */
-const barkGrain = () =>
-  painted('bark', 128, 128, (g, w, h, rand) => {
-    g.fillStyle = '#5a4433';
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 140; i++) {
-      const x = rand() * w;
-      const y = rand() * h;
-      g.fillStyle = `rgba(${rand() < 0.5 ? '30,22,15' : '130,110,90'},${0.25 + rand() * 0.3})`;
-      g.fillRect(x, y, 1 + rand() * 3, 10 + rand() * 40);
-    }
-  });
-
-/** End grain of a sawn log: growth rings round a darker heart, cracked. */
+/** End grain of a sawn log: pale sapwood round a darker heart, uneven growth rings, drying cracks,
+ *  saw marks across it, and the bark's thin dark rim. */
 const endGrain = () =>
-  painted('rings', 128, 128, (g, w, h, rand) => {
-    g.fillStyle = '#c8a578';
+  painted('rings', 256, 256, (g, w, h, rand) => {
+    const c = 128;
+    const R = 124;
+    const grad = g.createRadialGradient(c, c, 4, c, c, R);
+    grad.addColorStop(0, '#9c7448'); // (heartwood)
+    grad.addColorStop(0.55, '#b88f5e');
+    grad.addColorStop(0.78, '#d7b98c'); // (sapwood)
+    grad.addColorStop(0.93, '#cfae7e');
+    grad.addColorStop(0.95, '#4a3423'); // (the bark's inner layer)
+    grad.addColorStop(1, '#2e2219');
+    g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
-    for (let r = 60; r > 2; r -= 2 + rand() * 3) {
-      g.strokeStyle = `rgba(120,85,50,${0.3 + rand() * 0.3})`;
-      g.lineWidth = 1;
+    // Growth rings: wobbling circles, closer together toward the outside.
+    for (let r = 3; r < R * 0.93; r += 1.2 + (1 - r / R) * 4 * rand() + 0.8) {
+      g.strokeStyle = `rgba(95,62,32,${0.18 + rand() * 0.25})`;
+      g.lineWidth = 0.6 + rand() * 1.1;
       g.beginPath();
-      g.arc(64 + rand() * 2, 64 + rand() * 2, r, 0, Math.PI * 2);
+      for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.08) {
+        const wob = r * (1 + 0.025 * Math.sin(a * 3 + r * 0.1) + 0.015 * Math.sin(a * 7 + r));
+        const x = c + 3 * Math.sin(r * 0.02) + Math.cos(a) * wob;
+        const y = c + 2 + Math.sin(a) * wob;
+        a ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
       g.stroke();
     }
-    g.strokeStyle = 'rgba(60,40,22,0.6)';
-    g.beginPath();
-    g.moveTo(64, 64);
-    g.lineTo(64 + 40 * Math.cos(rand() * 6), 64 + 40 * Math.sin(rand() * 6));
-    g.stroke();
+    // Drying cracks running out from the heart.
+    for (let k = 0; k < 5; k++) {
+      const a = rand() * Math.PI * 2;
+      const len = R * (0.35 + rand() * 0.5);
+      g.strokeStyle = 'rgba(40,26,14,0.75)';
+      g.lineWidth = 1 + rand() * 1.5;
+      g.beginPath();
+      g.moveTo(c, c);
+      g.lineTo(c + Math.cos(a) * len * 0.5 + (rand() - 0.5) * 4, c + Math.sin(a) * len * 0.5);
+      g.lineTo(c + Math.cos(a + 0.03) * len, c + Math.sin(a + 0.03) * len);
+      g.stroke();
+    }
+    // Saw marks: faint parallel arcs across the cut, and weathering grey.
+    for (let k = -8; k < 8; k++) {
+      g.strokeStyle = `rgba(${rand() < 0.5 ? '255,240,215' : '70,50,30'},0.07)`;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(c + 600, c + k * 16, 600, Math.PI * 0.9, Math.PI * 1.1);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(120,115,105,0.12)';
+    g.fillRect(0, 0, w, h);
   });
 
 /** Canvas cloth: a faint weave and stains toward the hem. */
 const canvasCloth = () =>
   painted('cloth', 128, 128, (g, w, h, rand) => {
-    g.fillStyle = '#d4c3a0';
+    g.fillStyle = '#c4b38f'; // (weathered cotton duck: cream gone a little khaki)
     g.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 2) {
       g.fillStyle = `rgba(120,100,70,${0.04 + rand() * 0.04})`;
@@ -106,13 +150,33 @@ const canvasCloth = () =>
     g.fillRect(0, 0, w, h);
   });
 
+/** Coals: glowing specks and cracks among grey ash (an emissive map: white glows, black doesn't). */
+const emberSpeckle = () =>
+  painted('embers', 128, 128, (g, w, h, rand) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,0.75)');
+    grad.addColorStop(0.6, 'rgba(255,255,255,0.25)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'multiply';
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = `rgba(0,0,0,${0.4 + rand() * 0.5})`;
+      g.beginPath();
+      g.arc(rand() * w, rand() * h, 2 + rand() * 5, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+
 const mats = {};
-const wood = () => (mats.wood ??= new THREE.MeshStandardMaterial({ map: woodGrain(), roughness: 0.9 }));
-const bark = () => (mats.bark ??= new THREE.MeshStandardMaterial({ map: barkGrain(), roughness: 0.95 }));
+const wood = () => plankMaterial(0.11, 1); // (one weathered plank's width across each face)
+const bark = () => barkMaterial(1.3, 1.5); // (a seat log's size)
 const rings = () => (mats.rings ??= new THREE.MeshStandardMaterial({ map: endGrain(), roughness: 0.85 }));
 const iron = () => (mats.iron ??= new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.55, metalness: 0.6 }));
-const stone = () => (mats.stone ??= new THREE.MeshStandardMaterial({ color: '#7a756e', roughness: 0.95, flatShading: true }));
-const charred = () => (mats.char ??= new THREE.MeshStandardMaterial({ color: '#1d1714', roughness: 1 }));
+const stone = () => (mats.stone ??= new THREE.MeshStandardMaterial({ color: '#7a756e', roughness: 0.95 }));
+const charred = () => barkMaterial(0.33, 0.75, '#2a211b', 'charred'); // (bark blackened by the fire)
 
 function add(group, geometry, material, castShadow = true) {
   const m = new THREE.Mesh(geometry, material);
@@ -196,7 +260,7 @@ export function tent() {
   cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   cloth.setIndex(index);
   cloth.computeVertexNormals();
-  add(g, cloth, (mats.cloth ??= new THREE.MeshStandardMaterial({ map: canvasCloth(), roughness: 0.95, side: THREE.DoubleSide })));
+  add(g, cloth, (mats.cloth ??= new THREE.MeshStandardMaterial({ map: canvasCloth(), normalMap: photo(canvasRelief, 5, 9, false), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.95, side: THREE.DoubleSide })));
   // Poles at each end and the ridge, guy ropes out to pegs.
   const poles = [];
   for (const z of [-L / 2 - 0.02, L / 2 + 0.02]) {
@@ -238,7 +302,7 @@ export function tent() {
 }
 
 /** A lantern on a wooden post: an iron frame, four glowing panes, a vented cap and a hanging ring. */
-export function lantern() {
+export function lantern(parts = {}) {
   const g = new THREE.Group();
   const post = new THREE.BoxGeometry(0.12, 2.25, 0.12);
   post.translate(0, 1.125, 0);
@@ -248,6 +312,37 @@ export function lantern() {
   arm.translate(0.18, 2.2, 0);
   add(g, arm, wood());
   const hx = 0.34;
+  if (parts.lantern) {
+    // A scanned wooden lantern with glass panes (Poly Haven, CC0), hung from an iron hook.
+    const hook = new THREE.TorusGeometry(0.03, 0.006, 6, 14);
+    hook.translate(hx, 2.135, 0);
+    add(g, hook, iron());
+    const lamp = parts.lantern.clone(true);
+    const box = new THREE.Box3().setFromObject(lamp);
+    lamp.position.set(hx - (box.min.x + box.max.x) / 2, 2.12 - box.max.y, -(box.min.z + box.max.z) / 2);
+    lamp.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      if (o.material.transparent) {
+        // The glass: lit from within by the flame (glows at night; see main.js).
+        o.material = o.material.clone();
+        o.material.emissive = new THREE.Color('#ffb85c');
+        o.material.emissiveIntensity = 1;
+        o.material.opacity = Math.min(o.material.opacity, 0.9);
+        nightGlowMaterials.push(o.material);
+        o.castShadow = false;
+      }
+    });
+    g.add(lamp);
+    // The flame inside, seen through the glass.
+    const flameMat = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffd08a', emissiveIntensity: 1 });
+    nightGlowMaterials.push(flameMat);
+    const flame = new THREE.SphereGeometry(0.018, 10, 8);
+    flame.scale(1, 1.9, 1);
+    flame.translate(hx, 2.12 - (box.max.y - box.min.y) * 0.5, 0);
+    add(g, flame, flameMat, false);
+    return g;
+  }
   const ring = new THREE.TorusGeometry(0.035, 0.006, 4, 10);
   ring.translate(hx, 2.13, 0);
   const frame = [ring];
@@ -299,8 +394,9 @@ export function signpost() {
     b.translate(0, y, 0);
     return b;
   };
-  parts.push(board(0.85, 1.8, 0), board(0.75, 1.5, 1.2 + Math.PI));
   add(g, mergeGeometries(parts.map((p) => p.toNonIndexed())), wood());
+  // (the boards' faces are mapped in metres: one plank, its grain running along the board)
+  add(g, mergeGeometries([board(0.85, 1.8, 0), board(0.75, 1.5, 1.2 + Math.PI)].map((p) => p.toNonIndexed())), plankMaterial(0.55, 0.45, true));
   return g;
 }
 
@@ -316,9 +412,21 @@ export function logSeat() {
 }
 
 /** A campfire: a ring of fire-blackened stones, split logs leaned together, glowing coals and flames. */
-export function campfire() {
+export function campfire(parts = {}) {
   const g = new THREE.Group();
   const rand = seededRandom(11);
+  let floor = 0.02; // (height of the ash bed the fire sits on)
+  if (parts.firePit) {
+    // A scanned ring of fire-blackened stones round a bed of ash (Poly Haven, CC0).
+    const pit = parts.firePit.clone(true);
+    const box = new THREE.Box3().setFromObject(pit);
+    pit.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+    pit.traverse((o) => {
+      if (o.isMesh) o.castShadow = o.receiveShadow = true;
+    });
+    g.add(pit);
+    floor = parts.firePitFloor ?? 0.05;
+  } else {
   // Stones: rough, each a little different, blackened on the inner side.
   const stones = [];
   for (let i = 0; i < 10; i++) {
@@ -341,44 +449,107 @@ export function campfire() {
   const stoneGeo = mergeGeometries(stones);
   stoneGeo.computeVertexNormals();
   add(g, stoneGeo, stone());
-  // Logs: leaned together in a cone, charred toward the fire.
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.3;
-    const { side } = log(0.75, 0.05 + rand() * 0.015, 20 + i);
-    side.rotateZ(Math.PI / 2); // (back to standing along y)
-    side.translate(0, 0.375, 0);
-    side.rotateX(-0.95); // (tops leaning in over the fire)
-    side.rotateY(-a + Math.PI / 2);
-    side.translate(Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32);
-    add(g, side, i % 2 ? bark() : charred());
+  }
+  // Split logs stood up in a tepee over the fire, their feet in the ash, blackened where they burn.
+  const UP = new THREE.Vector3(0, 1, 0);
+  const stick = (from, to, radius, seed, material) => {
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    const { side, ends } = log(len, radius, seed);
+    const parts = [side, ends];
+    for (const geo of parts) {
+      geo.rotateZ(Math.PI / 2); // (back along y)
+      geo.translate(0, len / 2, 0);
+      geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
+      geo.translate(from.x, from.y, from.z);
+    }
+    add(g, side, material);
+    add(g, ends, charred());
+  };
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3 + (rand() - 0.5) * 0.3;
+    const r = 0.3 + rand() * 0.06;
+    const top = a + 0.5 + rand() * 0.4;
+    stick(
+      new THREE.Vector3(Math.cos(a) * r, floor - 0.03, Math.sin(a) * r),
+      new THREE.Vector3(Math.cos(top) * 0.05, floor + 0.48 + rand() * 0.1, Math.sin(top) * 0.05),
+      0.035 + rand() * 0.02,
+      20 + i,
+      i % 3 === 0 ? barkMaterial(0.3, 0.6) : charred(),
+    );
+  }
+  // Two half-burnt logs lying in the ash underneath.
+  for (let i = 0; i < 2; i++) {
+    const a = i * 1.9 + 0.7;
+    const h = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.3);
+    stick(h.clone().setY(floor + 0.03), h.clone().negate().setY(floor + 0.05), 0.045, 40 + i, charred());
   }
   // A bed of glowing coals and ash.
-  const coals = new THREE.CircleGeometry(0.42, 20);
+  const coals = new THREE.CircleGeometry(0.36, 20);
   coals.rotateX(-Math.PI / 2);
-  coals.translate(0, 0.02, 0);
-  const coal = new THREE.MeshStandardMaterial({ color: '#1a120d', emissive: '#ff5a1a', emissiveIntensity: 1.4, roughness: 1 });
+  coals.translate(0, floor + 0.005, 0);
+  const coal = new THREE.MeshStandardMaterial({ color: '#1a120d', emissive: '#ff4a12', emissiveIntensity: 1.1, roughness: 1, emissiveMap: emberSpeckle() });
   add(g, coals, coal, false);
-  // Flames: soft tongues of fire (campfire.js flickers anything named 'flame').
-  const outer = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ff7a1c', emissiveIntensity: 3.2, transparent: true, opacity: 0.85, depthWrite: false });
-  const inner = new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffd27a', emissiveIntensity: 5, transparent: true, opacity: 0.9, depthWrite: false });
+  // Flames: tongues of light (added to what's behind, as real fire is), white-yellow at the root, orange,
+  // then deep red and fading toward the tips and the edges (campfire.js flickers anything named 'flame').
+  const flameMaterial = (gain) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uGain: { value: gain } },
+      vertexShader: /* glsl */ `
+        varying float vT;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vT = uv.y;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uGain;
+        varying float vT;
+        varying vec3 vN;
+        varying vec3 vV;
+        void main() {
+          vec3 core = vec3(1.0, 0.82, 0.45);
+          vec3 mid = vec3(1.0, 0.36, 0.06);
+          vec3 tip = vec3(0.45, 0.06, 0.0);
+          vec3 col = vT < 0.3 ? mix(core, mid, vT / 0.3) : mix(mid, tip, (vT - 0.3) / 0.7);
+          float rim = abs(dot(normalize(vN), normalize(vV)));
+          float a = pow(rim, 1.6) * pow(1.0 - vT, 1.3) * smoothstep(0.0, 0.06, vT);
+          gl_FragColor = vec4(col * a * uGain, 1.0);
+        }`,
+    });
+  const outer = flameMaterial(2.1);
+  const inner = flameMaterial(3.2);
   const tongue = (r, h, twist) => {
     const pts = [];
-    for (let i = 0; i <= 10; i++) {
-      const t = i / 10;
-      pts.push(new THREE.Vector2(r * Math.sin(Math.PI * Math.pow(t, 0.6)) * (1 - t * 0.85), t * h));
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      pts.push(new THREE.Vector2(r * Math.sin(Math.PI * Math.pow(t, 0.5)) * (1 - t * 0.9) + 0.001, t * h));
     }
-    const geo = new THREE.LatheGeometry(pts, 10);
+    const geo = new THREE.LatheGeometry(pts, 14);
     const p = geo.attributes.position;
     for (let k = 0; k < p.count; k++) {
       const y = p.getY(k) / h;
-      p.setX(k, p.getX(k) + Math.sin(y * 5 + twist) * 0.04 * y);
+      p.setX(k, p.getX(k) + Math.sin(y * 5 + twist) * 0.05 * y);
+      p.setZ(k, p.getZ(k) + Math.cos(y * 4 + twist) * 0.03 * y);
     }
     geo.computeVertexNormals();
     return geo;
   };
-  for (const [geo, material, x, z] of [[tongue(0.26, 0.8, 0), outer, 0, 0], [tongue(0.12, 0.55, 2), outer, 0.12, -0.06], [tongue(0.13, 0.5, 1), inner, 0, 0]]) {
+  for (const [geo, material, x, z] of [
+    [tongue(0.2, 0.75, 0), outer, 0, 0],
+    [tongue(0.11, 0.5, 2), outer, 0.1, -0.06],
+    [tongue(0.1, 0.45, 4), outer, -0.09, 0.07],
+    [tongue(0.1, 0.42, 1), inner, 0, 0],
+  ]) {
     const flame = add(g, geo, material, false);
-    flame.position.set(x, 0.05, z);
+    flame.position.set(x, floor + 0.02, z);
     flame.name = 'flame';
   }
   return g;
