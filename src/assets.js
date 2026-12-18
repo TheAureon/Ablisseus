@@ -46,7 +46,7 @@ const BUILT_IN = {
 
 import { CONFIG } from './config.js';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { growTrees } from './world/realTrees.js';
+import { growTrees, makeSnowy } from './world/realTrees.js';
 import { growGrass } from './world/realGrass.js';
 import { ROCK_BUILDERS } from './world/realRocks.js';
 import { CAMP_BUILDERS } from './world/realCamp.js';
@@ -66,7 +66,7 @@ export const ASSETS = {
   cactus:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.cactus },
   bush:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.bush },
   rockSand:    { model: 'models/rock_coast_a.glb', far: 0.15, fit: 1.8, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#b99468') },
-  rockSnow:    { model: 'models/rock_a.glb', far: 0.15, fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
+  rockSnow:    { model: 'models/rock_a.glb', snow: 0.85, far: 0.15, fit: 1.7, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.rock('#c9d2d8') },
   grassDark:   { model: null, grass: ['#29472c', '#76a05e'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#33583a', '#6f9a5a') },
   grassDry:    { model: null, grass: ['#7f6a34', '#e0c886', { height: 0.5, seeds: 2 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#9a7f3a', '#e3c873') },
   grassPale:   { model: null, grass: ['#5b8a56', '#d3e6b4'], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#6f9f6a', '#cfe6b0') },
@@ -188,6 +188,12 @@ export async function loadAssets() {
         object.userData.isPlaceholder = true;
       }
 
+      // `snow`: snow lying on its upper faces (stones in the snowfields).
+      if (def.snow && !object.userData.isPlaceholder) {
+        object.traverse((o) => {
+          if (o.isMesh) o.material = makeSnowy(o.material.clone(), def.snow);
+        });
+      }
       // `fit`: scale a model so it is this many metres across (matching the stand-in it replaces).
       if (def.fit && def.model && object !== null && !object.userData.isPlaceholder) {
         const box = new THREE.Box3().setFromObject(object);

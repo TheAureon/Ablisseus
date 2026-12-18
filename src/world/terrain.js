@@ -513,7 +513,10 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
           // biome is white, grass where it is green, bare earth elsewhere (and in worn patches).
           float wRock = smoothstep(0.24, 0.46, steepness);
           float wSand = (1.0 - wRock) * beach;
-          float wSnow = (1.0 - wRock) * (1.0 - beach) * pale;
+          // Snow: pale AND colourless (so pale sand, a warm yellow-white, never counts as snow).
+          float sat = (max(baseCol.r, max(baseCol.g, baseCol.b)) - min(baseCol.r, min(baseCol.g, baseCol.b))) / max(max(baseCol.r, max(baseCol.g, baseCol.b)), 0.02);
+          float snowy = smoothstep(0.38, 0.62, luma) * (1.0 - smoothstep(0.14, 0.3, sat));
+          float wSnow = (1.0 - wRock) * (1.0 - beach) * snowy;
           float rest = max(0.0, 1.0 - wRock - wSand - wSnow);
           float worn = smoothstep(0.55, 0.85, fbm4(vGroundXZ * 0.07 + 77.0)) * 0.7 + pathWear;
           float wGrass = rest * clamp(green * 1.8, 0.0, 1.0) * (1.0 - clamp(worn, 0.0, 1.0));
@@ -538,6 +541,15 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
           // The biome's colour, with the photographs' detail (their own average colour taken out).
           float keep = 1.0 - smoothstep(500.0, 1400.0, viewDist) * 0.6;
           diffuseColor.rgb *= mix(vec3(1.0), clamp(detail, 0.0, 2.5), keep);
+          // Snow is a clean, bright, nearly even white (about 85% of light back): its look comes from
+          // the drifts' shading, blue shade and sparkle, not from colour. Only a faint trace of the
+          // photograph's texture and of wind-scoured, slightly greyer patches stays.
+          if (gSnow > 0.01) {
+            float dl = clamp(dot(detail, vec3(0.333)), 0.5, 1.5);
+            float scour = fbm4(vGroundXZ * 0.06 + 31.0);
+            vec3 snowAlb = vec3(0.78, 0.8, 0.84) * (0.97 + (dl - 1.0) * 0.06) * (0.96 + 0.06 * scour);
+            diffuseColor.rgb = mix(diffuseColor.rgb, snowAlb, gSnow);
+          }
           // Broad patchwork of lusher and drier grass, so a meadow isn't one even colour.
           float patchB = fbm4(vGroundXZ * 0.045 - 9.0);
           diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.86, 0.98, 0.9), vec3(1.08, 1.02, 0.82), smoothstep(0.3, 0.72, patchB)), clamp(wGrass * 0.8, 0.0, 1.0));
@@ -617,6 +629,22 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
             normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(n), 0.0)).xyz), fadeN));
           }
         }
+        // Snowfields: wind-packed drifts and ripples (sastrugi), long across the wind, short along it.
+        if (gSnow > 0.01) {
+          float driftFade = 1.0 - smoothstep(40.0, 300.0, length(vViewPosition));
+          vec2 dp = mat2(0.8, 0.6, -0.6, 0.8) * vGround.xz;
+          vec2 dq = vec2(dp.x * 0.55, dp.y * 0.12);
+          float d0 = aNoise(dq) * 0.7 + aNoise(dq * 3.1 + 5.0) * 0.3;
+          float dx = aNoise(dq + vec2(0.1, 0.0)) * 0.7 + aNoise((dq + vec2(0.1, 0.0)) * 3.1 + 5.0) * 0.3;
+          float dz = aNoise(dq + vec2(0.0, 0.1)) * 0.7 + aNoise((dq + vec2(0.0, 0.1)) * 3.1 + 5.0) * 0.3;
+          vec2 g = vec2((d0 - dx) * 0.55, (d0 - dz) * 0.12) / 0.1;
+          // Small wind ripples, a hand's width apart, close by only.
+          vec2 rq = vec2(dp.x * 2.6, dp.y * 0.5);
+          float r0 = aNoise(rq), rx = aNoise(rq + vec2(0.05, 0.0)), rz = aNoise(rq + vec2(0.0, 0.05));
+          g += vec2((r0 - rx) * 2.6, (r0 - rz) * 0.5) / 0.05 * 0.25 * (1.0 - smoothstep(8.0, 45.0, length(vViewPosition)));
+          g = transpose(mat2(0.8, 0.6, -0.6, 0.8)) * g;
+          normal = normalize(normal + (viewMatrix * vec4(g.x * 0.5, 0.0, g.y * 0.5, 0.0)).xyz * gSnow * driftFade);
+        }
         float rockFace = 0.0; // (real rock texture instead of faceting)
         #else
         float rockFace = smoothstep(0.28, 0.55, steepness) * uRockFacets;
@@ -672,8 +700,29 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
         reflectedLight.directDiffuse *= mix(1.0, vOcclusion, 0.3);
         // Earth, grass and rock don't shine: keep only a trace of reflected light (except where wet).
         float shine = mix(uSheen, 1.0, groundWet);
+        #ifdef GROUND_TEX
+        shine = mix(shine, 0.25, gSnow); // (packed snow has a faint sheen)
+        // Snow in shade is lit by the blue sky, not by bounced green: it goes cool blue-grey.
+        reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.74, 0.9, 1.3), gSnow);
+        #endif
         reflectedLight.indirectSpecular *= shine * vOcclusion;
-        reflectedLight.directSpecular *= shine;`,
+        reflectedLight.directSpecular *= shine;
+        #if defined(GROUND_TEX) && defined(USE_FOG)
+        // Sparkle: ice crystals catching the sun, a few here and there, only close by (where each is
+        // smaller than a pixel they'd shimmer).
+        if (gSnow > 0.01) {
+          float glintNear = 1.0 - smoothstep(6.0, 28.0, length(vViewPosition));
+          if (glintNear > 0.0) {
+            vec2 cell = floor(vGround.xz * 22.0);
+            float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+            vec3 viewW = normalize(cameraPosition - vGround);
+            vec3 facet = normalize(vec3(fract(h * 13.7) - 0.5, 1.2, fract(h * 71.3) - 0.5)); // (each crystal tilted its own way)
+            float catchLight = pow(max(dot(reflect(-viewW, facet), uFogSunDir), 0.0), 60.0);
+            float glint = step(0.93, h) * catchLight * gSnow * glintNear * smoothstep(0.0, 0.15, uFogSunDir.y);
+            reflectedLight.directSpecular += uFogSunColor * glint * 4.0;
+          }
+        }
+        #endif`,
       );
   };
   // Ambient occlusion: how open to the sky each point of ground is. Hollows,

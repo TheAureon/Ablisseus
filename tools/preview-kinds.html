@@ -24,6 +24,6 @@
     let tris = 0; t.traverse((c) => { if (c.isMesh) tris += (c.geometry.index ? c.geometry.index.count : c.geometry.attributes.position.count) / 3; });
     info.push(`${names[i]}: ${Math.round(tris)} tris, ${(boxes[i].max.y).toFixed(1)} m`); });
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 2000);
-  const span = Math.max(total, tallest * 1.5); camera.position.set(0, tallest * 0.5, span * 1.2); camera.lookAt(0, tallest * 0.45, 0);
+  const span = Math.max(total, tallest * 1.5); const q = new URLSearchParams(location.search); const zoom = +(q.get('zoom') ?? 1), turn = +(q.get('turn') ?? 0), aimY = +(q.get('y') ?? 0.45); camera.position.set(Math.sin(turn) * span * 1.2 / zoom, tallest * aimY + tallest * 0.05, Math.cos(turn) * span * 1.2 / zoom); camera.lookAt(0, tallest * aimY, 0);
   setTimeout(() => { renderer.render(scene, camera); window.INFO = info; window.READY = true; }, 1500);
 </script></body></html>

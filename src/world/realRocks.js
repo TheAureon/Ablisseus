@@ -196,7 +196,8 @@ export function rockArch() {
   const curve = new THREE.EllipseCurve(0, 0, 7, 9.5, 0, Math.PI, false);
   const path = new THREE.CurvePath();
   const pts = curve.getPoints(40).map((q) => new THREE.Vector3(q.x, q.y, 0));
-  const spline = new THREE.CatmullRomCurve3([new THREE.Vector3(7.6, -1.5, 0), ...pts, new THREE.Vector3(-7.6, -1.5, 0)]);
+  // (each foot carries straight on down into the ground, so the tube's open ends are buried)
+  const spline = new THREE.CatmullRomCurve3([new THREE.Vector3(7.25, -3.2, 0), ...pts, new THREE.Vector3(-7.25, -3.2, 0)]);
   const geo = new THREE.TubeGeometry(spline, 120, 1, 40, false);
   const pos = geo.attributes.position;
   // Scale the tube's cross-section by where along the arch it is (thick feet, thinner crown).
@@ -223,6 +224,10 @@ export function rockArch() {
     0.5,
     (v) => red.clone().lerp(pale, 0.5 + 0.5 * Math.sin(v.y * 1.3 + fbm(v.x * 0.05, v.y * 0.05, 0, 2) * 2)),
   );
+  // Cut the feet off flat at ground level: nothing of the tube's ends shows.
+  const ap = arch.attributes.position;
+  for (let i = 0; i < ap.count; i++) if (ap.getY(i) < 0) ap.setY(i, 0);
+  arch.computeVertexNormals();
   g.add(rockMesh(arch, '#ffffff', 8));
   const blocks = [];
   for (const [x, z, s] of [[-10, 2.4, 2.6], [10.3, -2, 2.2], [-3, 4, 1.2], [5, 3.6, 1.5]]) {

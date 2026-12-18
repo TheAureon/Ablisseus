@@ -27,7 +27,8 @@ import { PLANT_BUILDERS } from './realPlants.js';
 
 export const KINDS = {
   pine: { preset: 'Pine Large', height: 11, leaves: '#c9dcc0', density: 1.15, leafSize: 1.2 },
-  pineSnow: { preset: 'Pine Medium', height: 9, leaves: '#e8f0ef', bark: '#b9b2aa', density: 1.1, leafSize: 1.2 },
+  // (dark winter needles, with snow lying on top of the boughs: see toStandard)
+  pineSnow: { preset: 'Pine Medium', height: 9, leaves: '#a9bfa8', bark: '#d8d0c8', density: 1.1, leafSize: 1.2, snow: 0.9 },
   tree: { preset: 'Oak Medium', height: 8, leaves: '#d8f0c0' },
   treeAutumn: { preset: 'Oak Medium', height: 8, recolour: '#d9622a', vary: '#b8361e' },
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
@@ -114,7 +115,49 @@ export const KINDS = {
 
 const VARIANTS = 3; // different trees of each kind (seeds)
 
-function toStandard(material, recolour = null, vary = null, glow = 0.4) {
+/**
+ * Snow lying on a material: on whatever faces the sky (the tops of boughs, branches and stones), in
+ * clumps; the undersides stay bare. `amount` 0..1. Works on instanced meshes too.
+ */
+export function makeSnowy(m, amount) {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    if (before && before !== THREE.Material.prototype.onBeforeCompile) before(shader, renderer);
+    else applyAtmosphere(shader);
+    shader.uniforms.uSnow = { value: amount };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vSnowUp;\nvarying vec3 vSnowPos;')
+      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvSnowUp = inverseTransformDirection(transformedNormal, viewMatrix).y;')
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        #ifdef USE_INSTANCING
+        vSnowPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+        vSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vSnowUp;\nvarying vec3 vSnowPos;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float up = gl_FrontFacing ? vSnowUp : -vSnowUp;
+          vec3 q = vSnowPos * 2.3;
+          float clump = fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.71))) * 43758.55) * 0.5
+                      + fract(sin(dot(floor(q * 2.7), vec3(39.35, 11.13, 83.17))) * 24634.63) * 0.5;
+          float cover = smoothstep(-0.05, 0.55, up + (clump - 0.5) * 0.7) * uSnow;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.97), cover);
+        }`,
+      );
+  };
+  const key = m.customProgramCacheKey?.();
+  m.customProgramCacheKey = () => `snowy-${amount}-${key ?? m.name}`;
+  return m;
+}
+
+function toStandard(material, recolour = null, vary = null, glow = 0.4, snow = 0) {
   // The game lights everything as physical materials (sky light, fog, shadows): match it.
   const m = new THREE.MeshStandardMaterial({
     map: material.map,
@@ -158,6 +201,7 @@ function toStandard(material, recolour = null, vary = null, glow = 0.4) {
     };
     m.customProgramCacheKey = () => `leaf-${recolour}-${vary}-${glow}`;
   }
+  if (snow > 0) makeSnowy(m, snow);
   return m;
 }
 
@@ -192,7 +236,7 @@ function grow(spec, seed, detail) {
   tree.traverse((child) => {
     if (!child.isMesh) return;
     const isLeaves = child === tree.leavesMesh;
-    const mesh = new THREE.Mesh(child.geometry.clone(), toStandard(child.material, isLeaves ? spec.recolour : null, isLeaves ? spec.vary : null, spec.glow ?? 0.4));
+    const mesh = new THREE.Mesh(child.geometry.clone(), toStandard(child.material, isLeaves ? spec.recolour : null, isLeaves ? spec.vary : null, spec.glow ?? 0.4, spec.snow ? (isLeaves ? spec.snow : spec.snow * 0.8) : 0));
     child.updateWorldMatrix(true, false);
     mesh.geometry.applyMatrix4(child.matrixWorld);
     mesh.geometry.scale(s * (spec.spread ?? 1), s, s * (spec.spread ?? 1));

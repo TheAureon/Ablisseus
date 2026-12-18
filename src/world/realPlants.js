@@ -307,19 +307,70 @@ export function bamboo(seed, detail, height = 9) {
 
 // ── Cactus (saguaro) ────────────────────────────────────────────────────────
 
+/**
+ * One rib of a saguaro's skin, a hand's length of it (the picture is tiled once per rib around the
+ * stem, and every 24 cm up it): the rib's crest down the middle carrying a row of felted areoles,
+ * each with its fan of pale grey spines; waxy, faintly streaked skin falling away into the grooves.
+ */
+function cactusSkin() {
+  return grain('cactus', (g, S) => {
+    const across = g.createLinearGradient(0, 0, S, 0);
+    across.addColorStop(0, '#d2d2d2'); // (the grooves: slightly dustier; the ribs' own shape shades them)
+    across.addColorStop(0.5, '#ffffff');
+    across.addColorStop(1, '#d2d2d2');
+    g.fillStyle = across;
+    g.fillRect(0, 0, S, S);
+    let seed = 3;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // Fine vertical streaks in the wax, and pale scars.
+    for (let i = 0; i < 70; i++) {
+      g.fillStyle = `rgba(${rand() < 0.5 ? '0,0,0' : '255,255,240'},${0.04 + rand() * 0.05})`;
+      g.fillRect(rand() * S, rand() * S, 1, 8 + rand() * 40);
+    }
+    // From a few steps away the spines read as a pale fuzz along each crest.
+    const fuzz = g.createLinearGradient(S / 2 - 14, 0, S / 2 + 14, 0);
+    fuzz.addColorStop(0, 'rgba(235,230,215,0)');
+    fuzz.addColorStop(0.5, 'rgba(240,235,220,0.8)');
+    fuzz.addColorStop(1, 'rgba(235,230,215,0)');
+    g.fillStyle = fuzz;
+    g.fillRect(S / 2 - 14, 0, 28, S);
+    // Areoles down the crest, about 6 cm apart, each a felt pad with spines radiating from it.
+    for (let k = 0; k < 4; k++) {
+      const x = S / 2 + (rand() - 0.5) * 3;
+      const y = (k + 0.5) * (S / 4);
+      g.strokeStyle = 'rgba(205,200,185,0.9)';
+      g.lineWidth = 1;
+      for (let n = 0; n < 9; n++) {
+        const a = rand() * Math.PI * 2;
+        const len = 7 + rand() * 12;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + Math.cos(a) * len * 0.55, y + Math.sin(a) * len);
+        g.stroke();
+      }
+      g.fillStyle = '#b8a888';
+      g.beginPath();
+      g.arc(x, y, 3.2, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(90,75,55,0.6)';
+      g.beginPath();
+      g.arc(x, y + 0.8, 1.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
 /** A saguaro about `height` metres tall: a ribbed column with a few upturned arms. */
 export function cactus(seed, detail, height = 4.2) {
   const rand = seededRandom(seed);
   const high = detail === 'high';
   const sides = high ? 48 : 16;
   const ribs = { count: high ? 12 : 8, depth: high ? 0.12 : 0.06 };
-  const body = new THREE.Color('#6f8f52');
-  const spine = new THREE.Color('#b9aa86');
+  const body = new THREE.Color('#a7ac94'); // (dusty grey-green: wax and dust over the green) // (a saguaro's dusty grey-green, not leaf green)
   const shade = (t, a, c) => {
     // The ribs' crests catch the light and carry the spine clusters; the grooves are darker.
     const crest = 0.5 + 0.5 * Math.cos(a * ribs.count);
-    c.copy(body).multiplyScalar(0.72 + 0.35 * crest);
-    if (high && crest > 0.92) c.lerp(spine, 0.35);
+    c.copy(body).multiplyScalar(0.84 + 0.2 * crest);
     if (t > 0.93) c.lerp(new THREE.Color('#9aa070'), (t - 0.93) * 8); // (a paler crown at the tip)
   };
   const column = (from, path, radius, steps) => {
@@ -357,23 +408,24 @@ export function cactus(seed, detail, height = 4.2) {
     const reach = 0.85 + rand() * 0.35;
     const up = height * (0.25 + rand() * 0.25);
     const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    // Out from the trunk, turning upward in a smooth elbow.
-    parts.push(
-      column(
-        null,
-        (t) => {
-          // Out level for the first third, round a smooth elbow, then straight up.
-          const out = reach * Math.sin(Math.min(1, t / 0.45) * Math.PI / 2);
-          const rise = up * Math.max(0, (t - 0.25) / 0.75) ** 1.2;
-          return new THREE.Vector3(0, from, 0).addScaledVector(dir, out).add(new THREE.Vector3(0, rise, 0));
-        },
-        r * 0.72,
-        high ? 26 : 8, // (plenty of rings, so the elbow bends smoothly)
-      ),
-    );
+    // Out from inside the trunk, rising slightly, round a broad elbow (wider than the arm,
+    // so its inner side never folds over itself), then straight up. Rings evenly spaced.
+    const at = (o, y) => new THREE.Vector3(0, from + y, 0).addScaledVector(dir, o);
+    const bend = Math.min(reach * 0.45, 0.5);
+    const curve = new THREE.CatmullRomCurve3([
+      at(0, -0.12), at(reach * 0.45, 0), at(reach - bend * 0.3, bend * 0.25), at(reach, bend),
+      at(reach, Math.max(bend + 0.3, up * 0.6)), at(reach * 0.98, up),
+    ], false, 'centripetal');
+    const spaced = curve.getSpacedPoints(high ? 30 : 9);
+    parts.push(column(null, (t) => spaced[Math.round(t * (spaced.length - 1))].clone(), r * 0.72, spaced.length - 1));
   }
   const group = new THREE.Group();
-  group.add(mesh(mergeGeometries(parts), material('cactus', { roughness: 0.55 })));
+  // (the skin picture: once per rib round the stem, crest in the middle; every 24 cm up it)
+  const skin = cactusSkin().clone(); // (its own copy: the close and far cacti have different rib counts)
+  skin.needsUpdate = true;
+  skin.repeat.set(ribs.count, 1 / 0.24);
+  skin.offset.set(0.5, 0); // (crests fall where u × ribs is whole; the picture's crest is at its middle)
+  group.add(mesh(mergeGeometries(parts), material('cactus' + ribs.count, { map: skin, roughness: 0.72 })));
   return group;
 }
 

@@ -44,7 +44,10 @@ function flatten(object) {
  */
 export function makeImpostor(renderer, object) {
   const { scene, camera } = studio(renderer);
-  const box = new THREE.Box3().setFromObject(object);
+  // (precise: leaf cards' own extent, plus a margin so no edge of the plant is cut off into a hard border)
+  const box = new THREE.Box3().setFromObject(object, true);
+  const pad = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.12;
+  box.min.x -= pad; box.max.x += pad; box.min.z -= pad; box.max.z += pad; box.max.y += pad;
   const width = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.04;
   const height = (box.max.y - box.min.y) * 1.02;
   const cx = (box.max.x + box.min.x) / 2;
@@ -59,6 +62,9 @@ export function makeImpostor(renderer, object) {
   renderer.setRenderTarget(target);
   renderer.setClearColor(0x000000, 0);
   renderer.clear();
+  const autoClear = renderer.autoClear;
+  renderer.autoClear = false; // (or drawing the side view would wipe the front one)
+  target.scissorTest = true; // (a target's own scissor setting is the one used)
   renderer.setScissorTest(true);
   renderer.toneMapping = THREE.NoToneMapping;
   camera.left = -width / 2;
@@ -73,8 +79,10 @@ export function makeImpostor(renderer, object) {
     camera.lookAt(cx, box.min.y, cz);
     target.viewport.set(view * w, 0, w, PX);
     target.scissor.set(view * w, 0, w, PX);
+    renderer.setRenderTarget(target); // (the renderer reads a target's viewport and scissor only when it is set)
     renderer.render(scene, camera);
   }
+  renderer.autoClear = autoClear;
   renderer.setScissorTest(before.scissor);
   renderer.setRenderTarget(before.target);
   renderer.setClearColor(before.color, before.alpha);
