@@ -123,31 +123,94 @@ const endGrain = () =>
     g.fillRect(0, 0, w, h);
   });
 
-/** Canvas cloth: a faint weave and stains toward the hem. */
+/**
+ * A canvas tent panel, ridge at the top of the picture and hem at the bottom: weathered cotton duck,
+ * sun-bleached higher up, two sewn seams running down it, a ridge strip and a doubled hem, leather
+ * patches where it's pegged, rain streaks, and mud splashed up from the ground.
+ */
 const canvasCloth = () =>
-  painted('cloth', 128, 128, (g, w, h, rand) => {
-    g.fillStyle = '#c4b38f'; // (weathered cotton duck: cream gone a little khaki)
+  painted('cloth', 512, 512, (g, w, h, rand) => {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#cfc19f'); // (bleached by the sun)
+    sky.addColorStop(0.6, '#c2b18c');
+    sky.addColorStop(1, '#a89773');
+    g.fillStyle = sky;
     g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 2) {
-      g.fillStyle = `rgba(120,100,70,${0.04 + rand() * 0.04})`;
-      g.fillRect(0, y, w, 1);
+    // Uneven weathering: big soft patches lighter and darker.
+    for (let i = 0; i < 60; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 20 + rand() * 70;
+      const blot = g.createRadialGradient(x, y, 0, x, y, r);
+      const dark = rand() < 0.5;
+      blot.addColorStop(0, dark ? 'rgba(90,75,50,0.07)' : 'rgba(255,248,230,0.07)');
+      blot.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = blot;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    for (let x = 0; x < w; x += 2) {
-      g.fillStyle = `rgba(255,250,235,${0.03 + rand() * 0.03})`;
-      g.fillRect(x, 0, 1, h);
+    // Rain streaks running down from the ridge.
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * w;
+      const y0 = rand() * h * 0.5;
+      const len = 40 + rand() * 220;
+      g.strokeStyle = `rgba(95,82,58,${0.03 + rand() * 0.05})`;
+      g.lineWidth = 1 + rand() * 3;
+      g.beginPath();
+      g.moveTo(x, y0);
+      g.lineTo(x + (rand() - 0.5) * 6, y0 + len);
+      g.stroke();
     }
-    // Seams where the panels are stitched, and the reinforced hem.
-    for (const y of [h * 0.33, h * 0.66]) {
-      g.fillStyle = 'rgba(110,90,60,0.35)';
-      g.fillRect(0, y, w, 2);
-    }
-    g.fillStyle = 'rgba(95,80,55,0.6)';
-    g.fillRect(0, h - 6, w, 6);
-    const grad = g.createLinearGradient(0, h * 0.6, 0, h);
-    grad.addColorStop(0, 'rgba(90,70,45,0)');
-    grad.addColorStop(1, 'rgba(90,70,45,0.35)');
-    g.fillStyle = grad;
+    // Mud splashed up from the ground along the bottom.
+    const mud = g.createLinearGradient(0, h * 0.72, 0, h);
+    mud.addColorStop(0, 'rgba(90,70,45,0)');
+    mud.addColorStop(1, 'rgba(90,70,45,0.45)');
+    g.fillStyle = mud;
     g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 500; i++) {
+      const y = h - Math.pow(rand(), 2.2) * h * 0.3;
+      g.fillStyle = `rgba(${70 + rand() * 30},${55 + rand() * 20},${35 + rand() * 15},${0.15 + rand() * 0.3})`;
+      g.beginPath();
+      g.arc(rand() * w, y, 0.6 + rand() * 2.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    // A few spots of mildew low down.
+    for (let i = 0; i < 25; i++) {
+      g.fillStyle = `rgba(80,85,60,${0.1 + rand() * 0.15})`;
+      g.beginPath();
+      g.arc(rand() * w, h * (0.75 + rand() * 0.22), 1 + rand() * 4, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Seams down the panel (folded edges, a little darker, with a line of stitching each side).
+    for (const sx of [w / 3, (2 * w) / 3]) {
+      g.fillStyle = 'rgba(100,85,58,0.28)';
+      g.fillRect(sx - 4, 0, 8, h);
+      g.fillStyle = 'rgba(255,250,235,0.12)';
+      g.fillRect(sx - 1, 0, 2, h);
+      g.fillStyle = 'rgba(70,58,40,0.45)';
+      for (let y = 0; y < h; y += 6) {
+        g.fillRect(sx - 6, y, 1, 3);
+        g.fillRect(sx + 5, y + 3, 1, 3);
+      }
+    }
+    // The ridge strip along the top, and the doubled hem with its stitching.
+    g.fillStyle = 'rgba(105,90,62,0.35)';
+    g.fillRect(0, 0, w, 14);
+    g.fillStyle = 'rgba(95,80,55,0.45)';
+    g.fillRect(0, h - 22, w, 22);
+    g.fillStyle = 'rgba(60,48,32,0.5)';
+    for (let x = 0; x < w; x += 6) {
+      g.fillRect(x, h - 24, 3, 1);
+      g.fillRect(x + 3, 15, 3, 1);
+    }
+    // Leather patches where the pegs pull.
+    for (const px of [2, w / 3, (2 * w) / 3, w - 2]) {
+      g.fillStyle = 'rgba(92,62,38,0.85)';
+      g.fillRect(px - 9, h - 30, 18, 30);
+      g.fillStyle = 'rgba(40,28,18,0.6)';
+      g.beginPath();
+      g.arc(px, h - 12, 3, 0, Math.PI * 2);
+      g.fill();
+    }
   });
 
 /** Coals: glowing specks and cracks among grey ash (an emissive map: white glows, black doesn't). */
@@ -213,91 +276,197 @@ function log(length, radius, seed) {
 
 // ── The pieces ──────────────────────────────────────────────────────────────
 
-/** A ridge tent of canvas: two A-frame poles, sagging sides pegged out, guy ropes, a tied-back door. */
+/** A grid of `cols` × `rows` quads from `at(u, v)` (u, v from 0 to 1), with uv = (u, 1 - v) unless `uv` is given. */
+function sheet(cols, rows, at, uv = (u, v) => [u, 1 - v], flip = false) {
+  const positions = [];
+  const uvs = [];
+  const index = [];
+  for (let j = 0; j <= rows; j++) {
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols;
+      const v = j / rows;
+      positions.push(...at(u, v));
+      uvs.push(...uv(u, v));
+    }
+  }
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const a = j * (cols + 1) + i;
+      const b = a + cols + 1;
+      if (flip) index.push(a, a + 1, b, a + 1, b + 1, b);
+      else index.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** A rope from `a` to `b`, sagging a little in the middle. */
+function rope(a, b, sag = 0.03, radius = 0.006) {
+  const mid = a.clone().lerp(b, 0.5);
+  mid.y -= sag;
+  return new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 10, radius, 5, false);
+}
+
+/** A tent peg: a split wooden stake driven in leaning away from what it holds, a hand's width showing. */
+function peg(x, z, awayX, awayZ) {
+  const geo = new THREE.CylinderGeometry(0.014, 0.006, 0.3, 5);
+  geo.translate(0, 0.15 - 0.17, 0);
+  const lean = new THREE.Vector3(awayX, 0, awayZ).normalize();
+  geo.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(lean.z, 0, -lean.x), 0.35));
+  geo.translate(x, 0, z);
+  return geo;
+}
+
+/**
+ * A ridge tent of weathered canvas: two poles and a ridge pole, the canvas sagging between them,
+ * creased where the pegs pull its hem out and where it hangs from the pole tops, scalloped between
+ * pegs; guy ropes fore, aft and at the sides; the door's two flaps rolled back and tied, so you see
+ * the shaded inside, the groundsheet and a sleeping bag. The door faces +z.
+ */
 export function tent() {
   const g = new THREE.Group();
   const L = 2.2; // length (along z)
   const W = 2.0; // width at the ground
   const H = 1.25; // ridge height
-  // The canvas: a grid draped from the ridge to the ground on both sides, sagging between the poles.
-  const seg = 12;
-  const positions = [];
-  const uvs = [];
-  const index = [];
+  const rand = seededRandom(5);
+  const PEGS = 3; // spaces between pegs along each side (4 pegs)
+  // Creases fan out from a point where the canvas is pulled: `n` folds, `depth` deep, fading over `reach` m.
+  const creases = (du, dv, n, depth, reach, phase) => {
+    const d = Math.hypot(du, dv);
+    return depth * Math.sin(Math.atan2(du, dv) * n + phase) * Math.exp(-d / reach) * Math.min(1, d / 0.05);
+  };
+  const outside = (mats.cloth ??= new THREE.MeshStandardMaterial({ map: canvasCloth(), normalMap: photo(canvasRelief, 5, 9, false), normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.95 }));
+  // The inside: the same canvas seen from within, in the shade (a little warm light comes through it).
+  const inside = (mats.clothInside ??= new THREE.MeshStandardMaterial({ map: canvasCloth(), color: '#8f8068', emissive: '#2a2010', roughness: 1, side: THREE.BackSide }));
+  const slant = Math.hypot(W / 2, H);
+  // ── The two sides ──
   for (const side of [-1, 1]) {
-    const start = positions.length / 3;
-    for (let j = 0; j <= seg; j++) {
-      const u = j / seg; // along the ridge
-      for (let i = 0; i <= 6; i++) {
-        const v = i / 6; // ridge (0) to ground (1)
-        const sag = 0.1 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v);
-        positions.push(side * (W / 2) * v * (1 - sag * 0.8), H * (1 - v) - sag * 0.6, (u - 0.5) * L);
-        uvs.push(u * 2, v);
-      }
+    const n = new THREE.Vector3(side * H, W / 2, 0).normalize(); // (outward)
+    const geo = sheet(44, 18, (u, v) => {
+      const z = (u - 0.5) * L;
+      let x = side * (W / 2) * v;
+      let y = H * (1 - v);
+      // The ridge sags a little between the poles; the panel sags inward where nothing holds it.
+      y -= 0.035 * Math.sin(Math.PI * u) * (1 - v);
+      let push = -0.055 * Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, v * 1.15));
+      // Hem: pulled out at each peg, lifting and tucking in between them.
+      const k = Math.round(u * PEGS);
+      const gap = Math.sin(Math.PI * ((u * PEGS) % 1));
+      const hem = THREE.MathUtils.smoothstep(v, 0.8, 1);
+      y += 0.05 * gap * hem;
+      push -= 0.03 * gap * hem;
+      // Creases fanning up from each peg and down from each pole top, and a gentle drape.
+      const du = (u - k / PEGS) * L;
+      push += creases(du, (1 - v) * slant, 7, 0.02, 0.35, k * 1.7);
+      push += creases(u < 0.5 ? u * L : (1 - u) * L, v * slant, 9, 0.014, 0.45, side);
+      push += 0.006 * Math.sin(u * 23 + v * 7 + side) * Math.sin(v * 11);
+      x += n.x * push;
+      y += n.y * push;
+      return [x, y, z];
+    }, undefined, side > 0); // (wound so each side faces outward)
+    add(g, geo, outside);
+    add(g, geo, inside, false);
+  }
+  // ── The back wall ──
+  const back = sheet(16, 14, (w, v) => {
+    const across = (w * 2 - 1) * (W / 2) * v;
+    const y = H * (1 - v) - 0.03 * Math.sin(Math.PI * w) * v;
+    const z = -L / 2 + 0.045 * Math.sin(Math.PI * v) * (1 - Math.pow(w * 2 - 1, 2)) + creases(across, H * (1 - v) - H, 6, 0.006, 0.35, 0.4);
+    return [across, y, z];
+  }, (w, v) => [0.5 + (w - 0.5) * v * 0.9, 1 - v], true);
+  add(g, back, outside);
+  add(g, back, inside, false);
+  // ── The door: two flaps rolled back to the sides and tied, a strip of canvas left at the top ──
+  const top = sheet(10, 3, (w, v) => {
+    const vv = v * 0.12; // (only the top of the doorway is closed)
+    return [(w * 2 - 1) * (W / 2) * vv, H * (1 - vv), L / 2 + 0.01];
+  }, (w, v) => [0.5 + (w - 0.5) * v * 0.1, 1 - v * 0.12]);
+  add(g, top, outside);
+  add(g, top, inside, false);
+  const rolls = [];
+  const ties = [];
+  for (const side of [-1, 1]) {
+    // (a sausage of rolled canvas down each door edge, thickest at the bottom, tied at two places)
+    const from = new THREE.Vector3(side * 0.12, H * 0.88, L / 2 + 0.03);
+    const to = new THREE.Vector3(side * W * 0.47, 0.12, L / 2 + 0.05);
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    const roll = new THREE.CylinderGeometry(0.055, 0.028, len, 10, 6);
+    const p = roll.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const wob = 1 + 0.12 * Math.sin(p.getY(k) * 31 + Math.atan2(p.getZ(k), p.getX(k)) * 2);
+      p.setX(k, p.getX(k) * wob);
+      p.setZ(k, p.getZ(k) * wob * 0.8);
     }
-    for (let j = 0; j < seg; j++) {
-      for (let i = 0; i < 6; i++) {
-        const a = start + j * 7 + i;
-        const b = a + 7;
-        if (side > 0) index.push(a, a + 1, b, a + 1, b + 1, b);
-        else index.push(a, b, a + 1, a + 1, b, b + 1);
-      }
+    roll.computeVertexNormals();
+    roll.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize()));
+    roll.translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+    rolls.push(roll);
+    for (const t of [0.35, 0.7]) {
+      const at = from.clone().lerp(to, t);
+      const tie = new THREE.TorusGeometry(0.05 - t * 0.02, 0.006, 4, 12);
+      tie.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().normalize()));
+      tie.translate(at.x, at.y, at.z);
+      ties.push(tie);
     }
   }
-  // The back wall (a triangle), and the front with its door flaps tied back.
-  const back = positions.length / 3;
-  positions.push(0, H, -L / 2, -W / 2, 0, -L / 2, W / 2, 0, -L / 2);
-  uvs.push(0.5, 0, 0, 1, 1, 1);
-  index.push(back, back + 1, back + 2, back, back + 2, back + 1);
-  const flap = positions.length / 3;
-  for (const s of [-1, 1]) {
-    positions.push(0, H, L / 2, s * W * 0.5, 0, L / 2, s * W * 0.32, 0.05, L / 2 + 0.12);
-    uvs.push(0.5, 0, 1, 1, 0.8, 1);
-  }
-  index.push(flap, flap + 1, flap + 2, flap, flap + 2, flap + 1, flap + 3, flap + 4, flap + 5, flap + 3, flap + 5, flap + 4);
-  const cloth = new THREE.BufferGeometry();
-  cloth.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  cloth.setIndex(index);
-  cloth.computeVertexNormals();
-  add(g, cloth, (mats.cloth ??= new THREE.MeshStandardMaterial({ map: canvasCloth(), normalMap: photo(canvasRelief, 5, 9, false), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.95, side: THREE.DoubleSide })));
-  // Poles at each end and the ridge, guy ropes out to pegs.
+  add(g, mergeGeometries(rolls), outside);
+  // ── Poles: one at each end and the ridge pole, a pin through the canvas at each top ──
   const poles = [];
-  for (const z of [-L / 2 - 0.02, L / 2 + 0.02]) {
-    const pole = new THREE.CylinderGeometry(0.02, 0.025, H + 0.15, 6);
-    pole.translate(0, (H + 0.15) / 2, z);
+  for (const z of [-L / 2 + 0.03, L / 2 - 0.03]) {
+    const pole = new THREE.CylinderGeometry(0.02, 0.024, H + 0.1, 8);
+    pole.translate(0, (H + 0.1) / 2, z);
     poles.push(pole);
   }
-  add(g, mergeGeometries(poles), wood());
-  // The ridge pole along the top, showing through the canvas line.
-  const ridge = new THREE.CylinderGeometry(0.022, 0.022, L + 0.12, 6);
+  const ridge = new THREE.CylinderGeometry(0.02, 0.02, L - 0.04, 8);
   ridge.rotateX(Math.PI / 2);
-  ridge.translate(0, H + 0.015, 0);
-  add(g, ridge, wood());
-  // A groundsheet edging out from under the canvas, and the dark interior seen through the door.
-  const sheet = new THREE.PlaneGeometry(W + 0.2, L + 0.15);
-  sheet.rotateX(-Math.PI / 2);
-  sheet.translate(0, 0.012, 0);
-  add(g, sheet, (mats.sheet ??= new THREE.MeshStandardMaterial({ color: '#5b5a44', roughness: 1 })), false);
-  const shadowInside = new THREE.BufferGeometry();
-  shadowInside.setAttribute('position', new THREE.Float32BufferAttribute([0, H - 0.05, L / 2 - 0.05, -W * 0.3, 0.02, L / 2 - 0.05, W * 0.3, 0.02, L / 2 - 0.05], 3));
-  shadowInside.computeVertexNormals();
-  add(g, shadowInside, (mats.inside ??= new THREE.MeshBasicMaterial({ color: '#1e1a14', side: THREE.DoubleSide })), false);
-  const ropes = [];
+  ridge.translate(0, H - 0.03, 0);
+  poles.push(ridge);
+  add(g, mergeGeometries(poles), plankMaterial(0.05, 0.6));
+  // ── On the ground: a groundsheet, and a sleeping bag laid out inside ──
+  const ground = new THREE.PlaneGeometry(W - 0.15, L - 0.05);
+  ground.rotateX(-Math.PI / 2);
+  ground.translate(0, 0.04, 0); // (clear of the ground's own bumps)
+  add(g, ground, (mats.sheet ??= new THREE.MeshStandardMaterial({ color: '#4a4a3c', roughness: 0.8 })), false);
+  const bag = new THREE.CapsuleGeometry(0.3, 1.2, 6, 14);
+  bag.rotateX(Math.PI / 2);
+  bag.scale(1, 0.32, 1);
+  const bp = bag.attributes.position;
+  for (let k = 0; k < bp.count; k++) bp.setY(k, bp.getY(k) + 0.012 * Math.sin(bp.getZ(k) * 18)); // (quilted)
+  bag.computeVertexNormals();
+  bag.translate(-0.35, 0.13, -0.1);
+  add(g, bag, (mats.bag ??= new THREE.MeshStandardMaterial({ color: '#7a4a2e', normalMap: photo(canvasRelief, 3, 3, false), roughness: 0.75 })));
+  // ── Guy ropes and pegs ──
+  const lines = [];
+  const pegs = [];
   for (const z of [-1, 1]) {
-    const from = new THREE.Vector3(0, H + 0.1, z * (L / 2 + 0.02));
-    const to = new THREE.Vector3(0, 0, z * (L / 2 + 1.1));
-    const len = from.distanceTo(to);
-    const rope = new THREE.CylinderGeometry(0.006, 0.006, len, 3);
-    rope.translate(0, len / 2, 0);
-    rope.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()));
-    rope.translate(from.x, from.y, from.z);
-    ropes.push(rope);
-    const peg = new THREE.CylinderGeometry(0.015, 0.008, 0.25, 4);
-    peg.translate(to.x, 0.05, to.z);
-    ropes.push(peg);
+    const from = new THREE.Vector3(0, H + 0.08, z * (L / 2 - 0.03));
+    const to = new THREE.Vector3(0, 0.03, z * (L / 2 + 1.1));
+    lines.push(rope(from, to, 0.04));
+    pegs.push(peg(to.x, to.z, 0, z));
   }
-  add(g, mergeGeometries(ropes.map((r) => r.toNonIndexed())), (mats.rope ??= new THREE.MeshStandardMaterial({ color: '#b59f78', roughness: 1 })), false);
+  for (const side of [-1, 1]) {
+    for (let k = 0; k <= PEGS; k++) {
+      const z = (k / PEGS - 0.5) * L;
+      // (a peg at every hem loop, and guy lines from the side panels at the two middle ones)
+      pegs.push(peg(side * (W / 2 + 0.06), z * 1.0, side, 0));
+      lines.push(rope(new THREE.Vector3(side * (W / 2 - 0.01), 0.03, z), new THREE.Vector3(side * (W / 2 + 0.06), 0.02, z), 0.0, 0.005));
+      if (k === 1 || k === 2) {
+        const from = new THREE.Vector3(side * (W / 2) * 0.45, H * 0.55, z);
+        const to = new THREE.Vector3(side * (W / 2 + 0.55), 0.03, z + (k === 1 ? -0.15 : 0.15));
+        lines.push(rope(from, to, 0.03, 0.005));
+        pegs.push(peg(to.x, to.z, side, 0));
+      }
+    }
+  }
+  add(g, mergeGeometries([...lines, ...ties].map((r) => (r.index ? r.toNonIndexed() : r))), (mats.rope ??= new THREE.MeshStandardMaterial({ color: '#a8916a', roughness: 1 })), false);
+  add(g, mergeGeometries(pegs), (mats.peg ??= new THREE.MeshStandardMaterial({ color: '#9c8462', roughness: 0.9 }))); // (pale split ash)
+  rand();
   return g;
 }
 

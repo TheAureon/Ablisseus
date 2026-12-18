@@ -93,6 +93,24 @@ const _n = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 
+/** Tents by 8 m cell, so checking a spot is quick. */
+let tentCells = null;
+function underTent(trails, x, z) {
+  if (!tentCells) {
+    tentCells = new Map();
+    for (const t of trails.props?.tent ?? []) {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const key = `${Math.floor(t.x / 8) + i},${Math.floor(t.z / 8) + j}`;
+        if (!tentCells.has(key)) tentCells.set(key, []);
+        tentCells.get(key).push(t);
+      }
+    }
+  }
+  const near = tentCells.get(`${Math.floor(x / 8)},${Math.floor(z / 8)}`);
+  // (the tent's floor, 2 × 2.2 m, and a little round it: within 1.75 m of its middle)
+  return !!near && near.some((t) => Math.hypot(x - t.x, z - t.z) < 1.75);
+}
+
 /**
  * How wide a shape is where it meets the ground: the furthest of its points in the lowest tenth of
  * its height (at most 35 cm up) (a tree's trunk, a rock's underside, a hoodoo's foot), not its crown or overhang.
@@ -190,6 +208,7 @@ function placeLayer(layer, index, trails, base = null) {
     // Keep trails, camps and landmarks clear: nothing on the path itself, and
     // nothing tall close beside it.
     if (trails && (layer.castShadow ? trails.clearanceAt(x, z) : trails.pathAt(x, z)) > 0.25) continue;
+    if (trails && underTent(trails, x, z)) continue; // (no grass growing up through a groundsheet)
 
     if (distanceToRiver(x, z) < (layer.castShadow ? 1.5 : 0.2) || tunnelAt(x, z)) continue; // nothing growing in the river (or inside a tunnel's rock)
 
