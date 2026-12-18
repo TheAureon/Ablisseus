@@ -86,7 +86,37 @@ function addSway(material, amount, height, thin, fadeAt = 0) {
 }
 
 /** Picks instance transforms for one scatter layer. */
-function placeLayer(layer, index, trails) {
+// Things that lie on the ground (rocks, driftwood, shells) settle into the slope; plants grow upright.
+const SETTLES = /^(rock|driftwood|pebble|starfish|coral)/;
+const UP = new THREE.Vector3(0, 1, 0);
+const _n = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+
+/**
+ * How wide a shape is where it meets the ground: the furthest of its points in the lowest tenth of
+ * its height (at most 35 cm up) (a tree's trunk, a rock's underside, a hoodoo's foot), not its crown or overhang.
+ */
+function baseOf(object) {
+  const box = new THREE.Box3().setFromObject(object);
+  if (box.isEmpty()) return null;
+  const cut = box.min.y + Math.min(Math.max(0.05, (box.max.y - box.min.y) * 0.1), 0.35); // (below a pine's lowest boughs)
+  const v = new THREE.Vector3();
+  let radius = 0;
+  object.updateMatrixWorld(true);
+  object.traverse((child) => {
+    if (!child.isMesh) return;
+    const pos = child.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
+      if (v.y <= cut) radius = Math.max(radius, Math.hypot(v.x, v.z));
+    }
+  });
+  return { bottom: box.min.y, height: box.max.y - box.min.y, radius: radius || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5 };
+}
+
+/** `base`: the shape's height and foot (see baseOf), so each item is seated on the ground around its whole base. */
+function placeLayer(layer, index, trails, base = null) {
   const rand = seededRandom(CONFIG.seed * 31 + index * 977 + 5);
   const [minH, maxH] = layer.height ?? [-Infinity, Infinity];
   const [minS, maxS] = layer.scale ?? [1, 1];
@@ -120,11 +150,55 @@ function placeLayer(layer, index, trails) {
     const y = heightAt(x, z); // the exact height, for the few that survive
     if (y < minH || y > maxH) continue;
 
-    dummy.position.set(x, y - (layer.sink ?? 0), z);
-    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.setScalar(minS + rand() * (maxS - minS));
+    // (all three drawn first, so dropping an item below leaves every later one where it was)
+    const yaw = rand() * Math.PI * 2;
+    const scale = minS + rand() * (maxS - minS);
+    const tint = 1 - rand() * (layer.colorJitter ?? 0);
+
+    // Seat it on the ground around its whole base, not just at its centre: on a slope a centred
+    // item floats on the downhill side and sinks on the uphill one.
+    let sink = layer.sink ?? 0;
+    dummy.rotation.set(0, yaw, 0);
+    if (base) {
+      const height = base.height * scale;
+      const settles = SETTLES.test(layer.asset);
+      const r = Math.max(0.12, Math.min(base.radius * scale * 0.85, 4));
+      // The ground around it: two rings, fine enough to catch a narrow gully or a cliff edge.
+      let lo = y, hi = y;
+      for (let k = 0; k < 18; k++) {
+        const a = (k / 12) * Math.PI * 2 + (k >= 12 ? 0.26 : 0), rr = k >= 12 ? r * 0.5 : r;
+        const h = heightAt(x + Math.cos(a) * rr, z + Math.sin(a) * rr);
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      // Not on a cliff edge or a near-vertical bank: there's no way to sit there naturally.
+      if (hi - lo > (settles ? 2.2 : 1.0) * r + 0.25) continue;
+      const hx = heightAt(x + r, z) - heightAt(x - r, z);
+      const hz = heightAt(x, z + r) - heightAt(x, z - r);
+      const spreads = !settles && base.radius > base.height * 1.5;
+      if (settles || spreads) {
+        // Rocks and driftwood lie along the slope; low spreading plants (ferns) half follow it, as fronds do.
+        _n.set(-hx / (2 * r), settles ? 1 : 2, -hz / (2 * r)).normalize();
+        dummy.quaternion.setFromUnitVectors(UP, _n).multiply(_q.setFromAxisAngle(UP, yaw));
+      }
+      // Lower it until no part of its foot is above the ground, then bed it in a little.
+      dummy.position.set(x, y, z);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      let gap = 0;
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        _p.set(Math.cos(a) * base.radius * 0.85, base.bottom, Math.sin(a) * base.radius * 0.85).applyMatrix4(dummy.matrix);
+        gap = Math.max(gap, _p.y - heightAt(_p.x, _p.z));
+      }
+      // (too uneven: lowered that far, most of it would vanish into the ground; a low rock needs fairly even ground)
+      if (gap > (settles ? Math.max(0.1, Math.min(0.35 * height, 1.2)) : Math.max(0.3, Math.min(0.5 * height, 1.5)))) continue;
+      sink += gap + (settles ? Math.min(0.12 * height, 0.3) : 0.02);
+    }
+    dummy.position.set(x, y - sink, z);
+    dummy.scale.setScalar(scale);
     dummy.updateMatrix();
-    items.push({ matrix: dummy.matrix.clone(), tint: 1 - rand() * (layer.colorJitter ?? 0), x, z });
+    items.push({ matrix: dummy.matrix.clone(), tint, x, z });
   }
   return items;
 }
@@ -285,6 +359,9 @@ const chunks = [];
 export const canopies = [];
 
 /** @param renderer used once, to photograph far-away trees (impostors.js) */
+/** For checking how things sit on the ground: each layer's shape bounds and placements. */
+export const scatterAudit = [];
+
 export function createScatter(templates, trails, renderer = null) {
   const group = new THREE.Group();
   const size = CONFIG.render.chunkSize;
@@ -322,7 +399,9 @@ export function createScatter(templates, trails, renderer = null) {
     const box = new THREE.Box3().setFromObject(template);
     const canopy = layer.castShadow && box.max.y > 2.5 ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5 : 0;
 
-    const items = placeLayer(layer, index, trails);
+    const base = baseOf(variants ? variants[0].high : template);
+    const items = placeLayer(layer, index, trails, base);
+    scatterAudit.push({ asset: layer.asset, box: new THREE.Box3().setFromObject(variants ? variants[0].high : template), base, items });
     for (const item of items) {
       if (canopy) canopies.push({ x: item.x, z: item.z, r: canopy * Math.hypot(item.matrix.elements[0], item.matrix.elements[1], item.matrix.elements[2]) });
     }
