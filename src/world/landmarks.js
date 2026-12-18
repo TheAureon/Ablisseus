@@ -8,7 +8,7 @@ import { CONFIG } from '../config.js';
 import { heightAt, slopeAt, findDryLand, spawnPoint, addPad } from './terrain.js';
 import { distanceToRiver } from './river.js';
 import { biomeWeights, biomeIndex } from './biomes.js';
-import { flattenTemplate } from './scatter.js';
+import { flattenTemplate, seatY } from './scatter.js';
 import { ISLANDS, islandByName, islandIndexAt } from './islands.js';
 
 /** Decides where every landmark goes. Returns [{ asset, label, x, z, scale, rotation, radius, island }]. */
@@ -83,11 +83,8 @@ export function createLandmarks(templates, placed) {
       console.warn(`[landmarks] Unknown asset "${lm.asset}"`);
       continue;
     }
-    // Sit on the lowest ground under the footprint so nothing floats on a slope.
-    let y = heightAt(lm.x, lm.z);
-    for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
-      y = Math.min(y, heightAt(lm.x + Math.cos(a) * lm.radius * 0.7, lm.z + Math.sin(a) * lm.radius * 0.7));
-    }
+    // Seated so no part of its foot floats on a slope, and bedded in a little.
+    const y = seatY(template, lm.x, lm.z, lm.rotation, lm.scale, 0); // (then sunk 15 cm, below)
     // Weld the landmark's many pieces into one mesh per material: far fewer draw calls.
     const obj = new THREE.Group();
     for (const part of flattenTemplate(template)) {

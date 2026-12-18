@@ -115,6 +115,31 @@ function baseOf(object) {
   return { bottom: box.min.y, height: box.max.y - box.min.y, radius: radius || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5 };
 }
 
+const bases = new WeakMap();
+const _seat = new THREE.Object3D();
+/**
+ * The height to stand a hand-placed object at (x, z) so no part of its foot is above the ground:
+ * the same seating as the scattered things get. `bed`: how far it then sinks in.
+ */
+export function seatY(object, x, z, rotationY = 0, scale = 1, bed = 0.03) {
+  if (!bases.has(object)) bases.set(object, baseOf(object));
+  const base = bases.get(object);
+  const y = heightAt(x, z);
+  if (!base) return y;
+  _seat.position.set(x, y, z);
+  _seat.rotation.set(0, rotationY, 0);
+  _seat.scale.setScalar(scale);
+  _seat.updateMatrix();
+  let gap = 0;
+  // (the outline of its foot, and a ring halfway in, so a tent's pegs and its middle both touch down)
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 12) * Math.PI * 2, rr = base.radius * (k < 12 ? 0.85 : 0.45);
+    _p.set(Math.cos(a) * rr, base.bottom, Math.sin(a) * rr).applyMatrix4(_seat.matrix);
+    gap = Math.max(gap, _p.y - heightAt(_p.x, _p.z));
+  }
+  return y - gap - bed;
+}
+
 /** `base`: the shape's height and foot (see baseOf), so each item is seated on the ground around its whole base. */
 function placeLayer(layer, index, trails, base = null) {
   const rand = seededRandom(CONFIG.seed * 31 + index * 977 + 5);
@@ -570,7 +595,12 @@ export function createPlacedProps(template, name, placements, options = {}) {
 
   const cells = new Map();
   for (const p of placements) {
-    dummy.position.set(p.x, p.y ?? heightAt(p.x, p.z), p.z); // (y: set height, e.g. a boulder half under water)
+    // (y: a set height, e.g. a boulder half under water; otherwise seated on the ground around its whole foot)
+    // (`rest`: a set height, but never higher than resting on the ground; where the river runs deep its
+    // boulders sit on the bed under the water rather than hanging at the surface)
+    let y = p.y ?? (p.tilt ? heightAt(p.x, p.z) : seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1));
+    if (p.rest) y = Math.min(y, seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1, 0.1 * (p.scale ?? 1)) - Math.abs(p.tilt ?? 0) * 0.5 * (p.scale ?? 1));
+    dummy.position.set(p.x, y, p.z);
     dummy.rotation.set(p.tilt ?? 0, p.rotation ?? 0, (p.tilt ?? 0) * 0.6);
     dummy.scale.setScalar(p.scale ?? 1);
     dummy.updateMatrix();

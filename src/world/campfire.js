@@ -4,15 +4,15 @@
 
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { heightAt } from './terrain.js';
+import { seatY } from './scatter.js';
 
 export function createCampfires(template, positions) {
   const c = CONFIG.campfire;
   const group = new THREE.Group();
   const fires = positions.map(({ x, z }, index) => {
     const object = template.clone();
-    object.position.set(x, heightAt(x, z), z);
     object.rotation.y = index * 1.3;
+    object.position.set(x, seatY(template, x, z, object.rotation.y), z); // (its stone ring all touching the ground)
     const flames = [];
     object.traverse((o) => {
       if (o.name === 'flame') flames.push(o);

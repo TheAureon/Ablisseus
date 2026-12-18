@@ -454,7 +454,7 @@ export function createTrails(landmarks) {
    * open toward (fromX, fromZ) — the path, or the player at the start.
    */
   function addCamp(x, z, fromX, fromZ, withTent) {
-    addPad(x, z, 6.5, 9); // level the ground first
+    addPad(x, z, 8.5, 9); // level the ground first (wide enough for the tent behind the seats)
     campfires.push({ x, z });
     const open = Math.atan2(fromZ - z, fromX - x); // direction of the open side
     for (const turn of [Math.PI / 2, Math.PI, -Math.PI / 2]) {

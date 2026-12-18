@@ -339,7 +339,7 @@ export function riverRocks(avoid = []) {
         const x = src.x + Math.cos(a) * r;
         const z = src.z + Math.sin(a) * r;
         const scale = 0.6 + rand() * 1.3;
-        rocks.push({ x, z, y: heightAt(x, z) - 0.25 * scale, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.6 });
+        rocks.push({ x, z, y: heightAt(x, z) - 0.25 * scale, rest: true, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.6 });
       }
     }
     for (let i = 2; i < pts.length - 2; i += 2) {
@@ -356,7 +356,7 @@ export function riverRocks(avoid = []) {
         const x = p.x + nx * u;
         const z = p.z + nz * u;
         const scale = 0.7 + rand() * (1 + p.foam);
-        if (!near(x, z)) rocks.push({ x, z, y: p.s - 0.35 * scale, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.5 });
+        if (!near(x, z)) rocks.push({ x, z, y: p.s - 0.35 * scale, rest: true, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.5 });
       }
       // On the banks: in ones and twos at the water's edge.
       for (const side of [-1, 1]) {
@@ -365,7 +365,7 @@ export function riverRocks(avoid = []) {
         const x = p.x + nx * u;
         const z = p.z + nz * u;
         const scale = 0.35 + rand() * 0.8;
-        if (!near(x, z)) rocks.push({ x, z, y: Math.max(heightAt(x, z), p.s - 0.6 * scale) - 0.15 * scale, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.6 });
+        if (!near(x, z)) rocks.push({ x, z, y: Math.max(heightAt(x, z), p.s - 0.6 * scale) - 0.15 * scale, rest: true, scale, rotation: rand() * 6.28, tilt: (rand() - 0.5) * 0.6 });
       }
     }
   }
