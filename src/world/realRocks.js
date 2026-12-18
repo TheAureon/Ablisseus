@@ -46,8 +46,8 @@ let photo = null;
 queueMicrotask(() => rockMaterial('#ffffff', 6));
 const materials = new Map();
 /** Rock with the photograph projected from three sides, tinted `tint` (vertex colours carry crevice shade). */
-function rockMaterial(tint, scale = 6) {
-  const key = `${tint}|${scale}`;
+function rockMaterial(tint, scale = 6, mono = false) {
+  const key = `${tint}|${scale}|${mono}`;
   if (materials.has(key)) return materials.get(key);
   if (!photo) {
     photo = new THREE.TextureLoader().load(rockPhoto);
@@ -75,11 +75,13 @@ function rockMaterial(tint, scale = 6) {
           vec3 p = vRockPos * uRockScale;
           vec3 photo = texture2D(uRockPhoto, p.zy).rgb * w.x + texture2D(uRockPhoto, p.xz).rgb * w.y + texture2D(uRockPhoto, p.xy).rgb * w.z;
           // (its own average colour taken out: the tint sets the colour, the photo gives the detail)
-          diffuseColor.rgb *= clamp(photo / vec3(0.42, 0.36, 0.3), 0.0, 2.2);
+          ${mono
+            ? '// (grey stone: only the photo\'s light and shade, none of its warm colour)\n          diffuseColor.rgb *= clamp(dot(photo, vec3(0.2126, 0.7152, 0.0722)) / 0.37, 0.0, 2.2);'
+            : 'diffuseColor.rgb *= clamp(photo / vec3(0.42, 0.36, 0.3), 0.0, 2.2);'}
         }`,
       );
   };
-  m.customProgramCacheKey = () => 'rockLandmark';
+  m.customProgramCacheKey = () => (mono ? 'rockLandmarkMono' : 'rockLandmark');
   materials.set(key, m);
   return m;
 }
@@ -138,8 +140,8 @@ function weld(geo) {
   return out;
 }
 
-function rockMesh(geo, tint, scale) {
-  const m = new THREE.Mesh(geo, rockMaterial(tint, scale));
+function rockMesh(geo, tint, scale, mono = false) {
+  const m = new THREE.Mesh(geo, rockMaterial(tint, scale, mono));
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
@@ -389,7 +391,7 @@ export function basaltOrgan() {
     piece.setAttribute('color', new THREE.Float32BufferAttribute(new Array(piece.attributes.position.count * 3).fill(0.8 + rand() * 0.2), 3));
     cols.push(piece);
   }
-  g.add(rockMesh(mergeGeometries(cols), '#5a5e66', 3)); // (cool dark grey: basalt)
+  g.add(rockMesh(mergeGeometries(cols), '#6c727c', 3, true)); // (cool dark grey: basalt)
   return g;
 }
 
@@ -586,9 +588,9 @@ export function cinderCone() {
   profile.push(new THREE.Vector2(7.2, 21.6), new THREE.Vector2(6.4, 20.4), new THREE.Vector2(4.2, 18.6), new THREE.Vector2(0.01, 18.2));
   profile.reverse();
   const geo = new THREE.LatheGeometry(profile, 96);
-  const black = new THREE.Color('#2c2826');
-  const rust = new THREE.Color('#5a3428');
-  const flow = new THREE.Color('#1c1918');
+  const black = new THREE.Color('#4a423e'); // (real cinders reflect ~8-10% of light, not ~3%)
+  const rust = new THREE.Color('#7e4a34');
+  const flow = new THREE.Color('#34302d');
   const cone = sculpt(
     geo,
     (v) => fbm(v.x * 0.12, v.y * 0.12, v.z * 0.12, 5, true) * 0.9 + fbm(v.x * 0.5, v.y * 0.5, v.z * 0.5, 2) * 0.2,
