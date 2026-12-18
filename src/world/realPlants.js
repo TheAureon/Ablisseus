@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seededRandom } from './noise.js';
+import { applyAtmosphere } from '../atmosphere.js';
 
 // ── Shared pieces ───────────────────────────────────────────────────────────
 
@@ -582,6 +583,9 @@ export function heather(seed, detail, flowerColour = '#a26fbf') {
   return group;
 }
 
+/** How strongly glowing gills shine (main.js: faint by day, full at night). Shared by every copy of their material. */
+export const gillGlow = { value: 0.04 };
+
 /** A mushroom: a pale stalk with a ring, a rounded cap with a flared rim, and glowing gills beneath. */
 export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', size = 1) {
   const rand = seededRandom(seed);
@@ -627,8 +631,12 @@ export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', 
   // Cap: darker at the crown, paler toward the rim, with a few pale flecks.
   const capP = paint(cap, (x, y, z, c) => {
     const r = Math.hypot(x, z) / capR;
-    c.copy(capC).lerp(pale, r * r * 0.35).multiplyScalar(0.8 + 0.3 * r);
-    if (high && Math.sin(x * 90) * Math.sin(z * 90) > 0.92) c.lerp(pale, 0.7);
+    // (fine radial fibres and soft mottling in the skin, and scattered pale scales)
+    const ang = Math.atan2(z, x);
+    const fibre = 0.92 + 0.08 * Math.sin(ang * 70 + Math.sin(ang * 7) * 3) * Math.sin(r * 9);
+    const mottle = 0.9 + 0.2 * Math.sin(x * 13 / size + 1.3) * Math.sin(z * 11 / size + 0.4) * Math.sin(y * 17 / size);
+    c.copy(capC).lerp(pale, r * r * 0.35).multiplyScalar((0.8 + 0.3 * r) * fibre * mottle);
+    if (high && Math.sin(x * 90 / Math.sqrt(size)) * Math.sin(z * 83 / Math.sqrt(size)) > 0.9) c.lerp(pale, 0.55);
   });
   const body = mergeGeometries([stalkP, capP]);
   body.rotateZ(lean);
@@ -636,7 +644,19 @@ export function mushroom(seed, detail, capColour = '#7b5ba8', glow = '#7fe3ff', 
   const group = new THREE.Group();
   group.add(mesh(body, material('mushroomBody', { roughness: 0.6, shadowSide: THREE.DoubleSide }))); // (the cap is a shell: both faces cast, so its shadow is solid)
   // Gills: a glowing ring of fine radial lines under the cap (their own material, so they glow at night).
-  const gillMat = (materials['gills' + glow] ??= new THREE.MeshStandardMaterial({ color: '#202030', emissive: glow, emissiveIntensity: 0.9, side: THREE.DoubleSide, roughness: 0.9 }));
+  // (pale gills by day; their faint glow only shows as the light fails: main.js turns it up at night)
+  const gillMat = (materials['gills' + glow] ??= (() => {
+    const m = new THREE.MeshStandardMaterial({ color: '#b9b0a2', emissive: glow, emissiveIntensity: 1, side: THREE.DoubleSide, roughness: 0.9 });
+    m.onBeforeCompile = (shader) => {
+      applyAtmosphere(shader);
+      shader.uniforms.uGillGlow = gillGlow;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uGillGlow;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= uGillGlow;');
+    };
+    m.customProgramCacheKey = () => 'gills';
+    return m;
+  })());
   const gills = new THREE.RingGeometry(0.05 * size, capR * 0.94, high ? 32 : 10, 1);
   gills.rotateX(Math.PI / 2);
   gills.translate(0, stalkH + 0.005, 0);

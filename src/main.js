@@ -21,6 +21,7 @@ import { buildRivers, rivers, createRiverWater, createBridges, createTunnels, ri
 import { createCampfires } from './world/campfire.js';
 import { createHorizon } from './world/horizon.js';
 import { nightGlowMaterials } from './placeholders.js';
+import { gillGlow } from './world/realPlants.js';
 import { createSky, SHADOW_MARGIN } from './world/sky.js';
 import { createSeaReflection } from './world/seaReflection.js';
 import { createSelfTest } from './selftest.js';
@@ -644,6 +645,7 @@ function frameLoop() {
   const night = sky.state.stars ?? 0;
   const fireDistance = campfires.update(elapsed, player.position, night);
   for (const material of nightGlowMaterials) material.emissiveIntensity = THREE.MathUtils.lerp(CONFIG.lanterns.dayGlow, CONFIG.lanterns.nightGlow, night);
+  gillGlow.value = THREE.MathUtils.lerp(0.04, 0.9, night); // (glowing fungi: invisible in sunlight)
   surroundings.timer -= dt;
   if (surroundings.timer <= 0) {
     surroundings.timer = 0.25;

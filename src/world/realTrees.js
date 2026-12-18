@@ -32,7 +32,7 @@ export const KINDS = {
   tree: { preset: 'Oak Medium', height: 8, leaves: '#d8f0c0' },
   treeAutumn: { preset: 'Oak Medium', height: 8, recolour: '#d9622a', vary: '#b8361e' },
   treeGold: { preset: 'Aspen Medium', height: 9, recolour: '#e8b52c', vary: '#d48a1e' },
-  treeBirch: { preset: 'Aspen Large', height: 11, recolour: '#7fae4c', vary: '#a2c463', density: 1.4 },
+  treeBirch: { preset: 'Aspen Large', height: 11, recolour: '#7fae4c', vary: '#a2c463', density: 1.4, barkLift: 1.5 },
   // Cherry: a low, spreading crown thick with pale pink blossom, on reddish-brown bark.
   // (Bark tints multiply an already dark bark photo, so they stay near white.)
   treeBlossom: { preset: 'Oak Medium', height: 6.5, recolour: '#f7c6d8', vary: '#fde8f0', bark: '#ffe4dc', density: 1.9, leafSize: 0.85, glow: 1 },
@@ -105,7 +105,7 @@ export const KINDS = {
   // The Silver Birch: a clump of slender white trunks springing from one root and leaning
   // apart, their twigs hanging down (as the silver birch's do).
   silverBirch: {
-    preset: 'Aspen Large', height: 22, recolour: '#7fae4c', vary: '#a2c463', density: 2.8, stems: 5, landmark: true,
+    preset: 'Aspen Large', height: 22, recolour: '#7fae4c', vary: '#a2c463', density: 2.8, stems: 5, landmark: true, barkLift: 1.5,
     shape: (o) => {
       o.branch.force.strength = -0.03;
       o.branch.angle[2] = 70;
@@ -240,13 +240,15 @@ function grow(spec, seed, detail) {
     child.updateWorldMatrix(true, false);
     mesh.geometry.applyMatrix4(child.matrixWorld);
     mesh.geometry.scale(s * (spec.spread ?? 1), s, s * (spec.spread ?? 1));
+    // (the birch bark photo is a mid grey; real birch bark is nearly white)
+    if (!isLeaves && spec.barkLift) mesh.material.color.multiplyScalar(spec.barkLift);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
   });
   if (spec.aerialRoots) addAerialRoots(group, spec, seed);
   const leaves = group.children.find((m) => m.material.alphaTest > 0);
-  if (leaves && !spec.build) shadeCrown(leaves, seed);
+  if (leaves && !spec.build) shadeCrown(leaves, seed, spec.glow >= 1 ? 0.45 : 1); // (blossom: light passes through petals, so its heart is less dark)
   return group;
 }
 
@@ -256,7 +258,7 @@ function grow(spec, seed, detail) {
  * and its top most of all, is bright. Each leaf corner gets a darkening for how deep in
  * the crown it sits (kept as a vertex colour, so it multiplies all the light it gets).
  */
-function shadeCrown(mesh, seed) {
+function shadeCrown(mesh, seed, strength = 1) {
   const geo = mesh.geometry;
   const pos = geo.attributes.position;
   geo.computeBoundingBox();
@@ -277,7 +279,7 @@ function shadeCrown(mesh, seed) {
       const height = (pos.getY(k) - box.min.y) / (half.y * 2); // 0 at the bottom … 1 at the top
       const depth = THREE.MathUtils.smoothstep(out, 0.2, 0.95);
       const v = Math.min(1, (0.3 + 0.7 * depth) * (0.72 + 0.28 * height) * jitter);
-      colours[k * 3] = colours[k * 3 + 1] = colours[k * 3 + 2] = v;
+      colours[k * 3] = colours[k * 3 + 1] = colours[k * 3 + 2] = 1 - (1 - v) * strength;
     }
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
@@ -315,16 +317,29 @@ function addAerialRoots(group, spec, seed) {
     const pillar = pieces.length < spec.aerialRoots * (spec.pillars ?? 0.15); // (some have reached the ground and thickened into pillars)
     const length = pillar ? y + 0.4 : y * (0.35 + rand() * 0.6);
     const radius = pillar ? 0.18 + rand() * 0.22 : 0.025 + rand() * 0.04;
-    const geo = new THREE.CylinderGeometry(radius * 0.8, radius * (pillar ? 1.6 : 1), length, pillar ? 7 : 4, 4);
-    // A slight sway and kink, as roots never hang quite straight.
+    const geo = new THREE.CylinderGeometry(radius * 0.8, radius * (pillar ? 1.6 : 1), length, pillar ? 14 : 4, pillar ? 18 : 4);
+    // Roots never hang quite straight: a sway and a couple of kinks. A pillar is several roots grown
+    // together, so it is fluted and twists, and it flares into buttresses where it meets the ground.
     const p = geo.attributes.position;
     const kx = (rand() - 0.5) * 0.6;
     const kz = (rand() - 0.5) * 0.6;
+    const k2 = (rand() - 0.5) * 0.25;
+    const twist = (rand() - 0.5) * 3;
+    const strands = 3 + Math.floor(rand() * 3);
     for (let v = 0; v < p.count; v++) {
-      const t = (p.getY(v) + length / 2) / length;
-      p.setX(v, p.getX(v) + kx * Math.sin(t * Math.PI));
-      p.setZ(v, p.getZ(v) + kz * Math.sin(t * Math.PI));
+      const t = (p.getY(v) + length / 2) / length; // 0 at the foot … 1 at the limb
+      let px = p.getX(v), pz = p.getZ(v);
+      if (pillar) {
+        const ang = Math.atan2(pz, px) + twist * t;
+        const flute = 1 + 0.22 * Math.sin(ang * strands) + 0.06 * Math.sin(ang * strands * 2.7 + t * 9);
+        const flare = 1 + 1.3 * Math.pow(1 - Math.min(1, t / 0.18), 2) * (0.6 + 0.4 * Math.abs(Math.sin(ang * strands * 0.5)));
+        px *= flute * flare;
+        pz *= flute * flare;
+      }
+      p.setX(v, px + kx * Math.sin(t * Math.PI) + k2 * Math.sin(t * Math.PI * 3));
+      p.setZ(v, pz + kz * Math.sin(t * Math.PI) - k2 * Math.sin(t * Math.PI * 2.2));
     }
+    geo.computeVertexNormals();
     geo.translate(x, y - length / 2, z);
     pieces.push(geo);
   }

@@ -75,7 +75,7 @@ export const ASSETS = {
   // The Far Isle's own plants and rocks
   palm:        { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.palm },
   treeJungle:  { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.tree('#2f7a45', '#4f3d2c') },
-  fern:        { model: 'models/fern.glb', fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.fern },
+  fern:        { model: 'models/fern.glb', brighten: 1.7, fit: 1.4, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.fern },
   lavender:    { model: null, grass: ['#4d6a3c', '#9d86d6', { height: 0.5, seeds: 3 }], scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.grass('#5d7a45', '#a78be0') },
   heather:     { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: () => placeholders.bush('#9a6fb5') },
   basalt:      { model: null, scale: 1, yOffset: 0, rotation: [0, 0, 0], placeholder: placeholders.basalt },
@@ -188,6 +188,12 @@ export async function loadAssets() {
         object.userData.isPlaceholder = true;
       }
 
+      // `brighten`: a model whose photograph is darker than the real thing (the fern's fronds).
+      if (def.brighten && !object.userData.isPlaceholder) {
+        object.traverse((o) => {
+          if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(def.brighten); }
+        });
+      }
       // `snow`: snow lying on its upper faces (stones in the snowfields).
       if (def.snow && !object.userData.isPlaceholder) {
         object.traverse((o) => {

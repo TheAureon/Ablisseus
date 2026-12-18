@@ -553,6 +553,13 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
           // Broad patchwork of lusher and drier grass, so a meadow isn't one even colour.
           float patchB = fbm4(vGroundXZ * 0.045 - 9.0);
           diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.86, 0.98, 0.9), vec3(1.08, 1.02, 0.82), smoothstep(0.3, 0.72, patchB)), clamp(wGrass * 0.8, 0.0, 1.0));
+          // Real ground is far less saturated than the biome colours read as paint: grass is an olive
+          // green mixed with dead stems and soil, sand and earth are dusty. Take some colour out
+          // (more from grass than from rock), and let grass sit a little darker.
+          float gLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          float keepSat = mix(0.68, 0.85, wRock + wSand) ;
+          diffuseColor.rgb = mix(vec3(gLum), diffuseColor.rgb, mix(keepSat, 1.0, gSnow));
+          diffuseColor.rgb *= 1.0 - 0.12 * wGrass;
         }
         #else
 
@@ -703,7 +710,7 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
         #ifdef GROUND_TEX
         shine = mix(shine, 0.25, gSnow); // (packed snow has a faint sheen)
         // Snow in shade is lit by the blue sky, not by bounced green: it goes cool blue-grey.
-        reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.74, 0.9, 1.3), gSnow);
+        reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.88, 0.96, 1.1), gSnow);
         #endif
         reflectedLight.indirectSpecular *= shine * vOcclusion;
         reflectedLight.directSpecular *= shine;

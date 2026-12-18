@@ -18,6 +18,7 @@ import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from '../atmosphere.js';
 import { seededRandom } from './noise.js';
+import { makeSnowy } from './realTrees.js';
 import rockPhoto from './textures/rock.jpg';
 
 const noise = new SimplexNoise({ random: seededRandom(4242) });
@@ -332,46 +333,63 @@ export function basaltOrgan() {
   const g = new THREE.Group();
   const rand = seededRandom(77);
   const cols = [];
-  const R = 1.15;
-  for (let q = -4; q <= 4; q++) {
-    for (let r = -4; r <= 4; r++) {
+  const R = 0.62; // (real basalt columns are about a metre across)
+  const JOINT = 0.75; // (each column is cracked across every 60-90 cm, as lava cooled)
+  for (let q = -9; q <= 9; q++) {
+    for (let r = -9; r <= 9; r++) {
       const x = R * 1.5 * q;
       const z = R * Math.sqrt(3) * (r + q / 2);
       const d = Math.hypot(x, z);
-      if (d > 9.5) continue;
-      const h = Math.max(1, 15 * (1 - d / 11) + (z < 0 ? 3 : -2) + (rand() - 0.5) * 3);
-      const geo = new THREE.CylinderGeometry(R * 0.97, R * 0.99, h, 6, Math.max(2, Math.round(h * 2)), false);
-      // The top of each column breaks off at a slant.
+      if (d > 9.5 + (rand() - 0.5) * 1.2) continue;
+      // A stepped dome, higher at the back, each column its own height.
+      const h = Math.max(0.6, 15 * (1 - d / 11) + (z < 0 ? 3 : -2) + (rand() - 0.5) * 2.4 + (rand() < 0.12 ? -3 : 0));
+      const rows = Math.max(2, Math.round(h / JOINT) * 2);
+      const geo = new THREE.CylinderGeometry(R * 0.9, R * 0.93, h, 6, rows, false);
       const p = geo.attributes.position;
-      const tilt = (rand() - 0.5) * 0.5;
-      for (let k = 0; k < p.count; k++) if (p.getY(k) > h / 2 - 0.01) p.setY(k, p.getY(k) + p.getX(k) * tilt);
-      geo.rotateY(Math.PI / 6);
+      const tilt = (rand() - 0.5) * 0.55;
+      const phase = rand() * JOINT;
+      for (let k = 0; k < p.count; k++) {
+        const y = p.getY(k);
+        // Joints: every other ring pulled in, a shallow groove round the column.
+        const ring = Math.round((y + h / 2) / (h / rows));
+        if (ring % 2 === 1 && y < h / 2 - 0.01 && y > -h / 2 + 0.01) { p.setX(k, p.getX(k) * 0.93); p.setZ(k, p.getZ(k) * 0.93); }
+        if (y > h / 2 - 0.01) p.setY(k, y + p.getX(k) * tilt); // (the top breaks off at a slant)
+      }
+      geo.rotateY(Math.PI / 6 + (rand() - 0.5) * 0.12);
       geo.translate(x, h / 2 - 0.3, z);
-      // (flat faces, crisp edges: not welded or smoothed, just a little roughened along the face)
       const col = geo.toNonIndexed();
       const cp = col.attributes.position;
-      for (let k = 0; k < cp.count; k++) cp.setY(k, cp.getY(k) + fbm(cp.getX(k) * 0.9, cp.getY(k) * 0.7, cp.getZ(k) * 0.9, 2) * 0.03);
+      for (let k = 0; k < cp.count; k++) cp.setX(k, cp.getX(k) + fbm(cp.getX(k) * 0.9, cp.getY(k) * 0.7 + phase, cp.getZ(k) * 0.9, 2) * 0.03);
       col.deleteAttribute('uv');
       col.computeVertexNormals();
-      const shade = 0.75 + rand() * 0.35; // (each column a slightly different shade)
-      col.setAttribute('color', new THREE.Float32BufferAttribute(new Array(cp.count * 3).fill(shade), 3));
+      const shade = 0.8 + rand() * 0.3;
+      const colours = new Float32Array(cp.count * 3);
+      for (let k = 0; k < cp.count; k++) {
+        // (weathering: paler toward the tops, lichen-grey streaks; darker low down where it stays damp)
+        const v = shade * (0.85 + 0.25 * Math.min(1, cp.getY(k) / 12));
+        colours[k * 3] = v; colours[k * 3 + 1] = v; colours[k * 3 + 2] = v * 1.02;
+      }
+      col.setAttribute('color', new THREE.BufferAttribute(colours, 3));
       cols.push(col);
     }
   }
-  // A few fallen sections at the foot.
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.1;
-    const geo = new THREE.CylinderGeometry(R * 0.6, R * 0.6, 2.2 + (i % 3), 6, 3);
-    geo.rotateZ(Math.PI / 2);
-    geo.rotateY(a * 1.7);
-    geo.translate(Math.cos(a) * 10.5, 0.4, Math.sin(a) * 10.5);
+  // Broken-off sections in a scree at the foot: short six-sided blocks, tumbled.
+  for (let i = 0; i < 26; i++) {
+    const a = rand() * Math.PI * 2;
+    const dist = 9.8 + rand() * 3;
+    const len = 0.45 + rand() * 0.6;
+    const geo = new THREE.CylinderGeometry(R * 0.85, R * 0.88, len, 6, 1);
+    geo.rotateX((rand() - 0.5) * 2.4);
+    geo.rotateZ((rand() - 0.5) * 2.4);
+    geo.rotateY(rand() * 6);
+    geo.translate(Math.cos(a) * dist, 0.25, Math.sin(a) * dist);
     const piece = geo.toNonIndexed();
     piece.deleteAttribute('uv');
     piece.computeVertexNormals();
-    piece.setAttribute('color', new THREE.Float32BufferAttribute(new Array(piece.attributes.position.count * 3).fill(0.85), 3));
+    piece.setAttribute('color', new THREE.Float32BufferAttribute(new Array(piece.attributes.position.count * 3).fill(0.8 + rand() * 0.2), 3));
     cols.push(piece);
   }
-  g.add(rockMesh(mergeGeometries(cols), '#454a55', 3)); // (cool dark grey: basalt)
+  g.add(rockMesh(mergeGeometries(cols), '#5a5e66', 3)); // (cool dark grey: basalt)
   return g;
 }
 
@@ -389,7 +407,7 @@ function shard(r, h, sides, seed, rough = 0.08) {
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
-    if (y > h - 0.01) p.setXYZ(i, 0, h * 1.12, 0); // (closed to a point)
+    if (y > h - 0.01) p.setXYZ(i, r * 0.12 * Math.sin(seed * 3.7), h * (1.02 + 0.1 * Math.abs(Math.sin(seed))), r * 0.12 * Math.cos(seed * 2.3)); // (closed to a slightly off-centre point)
   }
   geo.deleteAttribute('uv');
   const flat = geo.toNonIndexed();
@@ -420,7 +438,12 @@ export function iceCrown() {
     sh.translate(Math.cos(a) * d, -0.4, Math.sin(a) * d);
     parts.push(sh);
   }
-  const ice = new THREE.Mesh(mergeGeometries(parts), glassMaterial('#cfeaf7', '#5fb6e8', 0.3));
+  // Glacier ice: frosted and scratched (not glassy), blue-white, a faint blue glow where it is thick,
+  // with old snow lodged on every upward ledge.
+  const iceGeo = mergeGeometries(parts);
+  const iceMat = new THREE.MeshPhysicalMaterial({ color: '#dcecf4', roughness: 0.42, metalness: 0, transmission: 0.25, thickness: 2.5, ior: 1.31, clearcoat: 0.5, clearcoatRoughness: 0.45, emissive: '#3f86b8', emissiveIntensity: 0.07, sheen: 0.4, sheenColor: '#bfe0f2' });
+  makeSnowy(iceMat, 0.75);
+  const ice = new THREE.Mesh(iceGeo, iceMat);
   ice.castShadow = ice.receiveShadow = true;
   g.add(ice);
   // Snow banked round its foot.
@@ -432,32 +455,44 @@ export function iceCrown() {
   return g;
 }
 
-/** The Geode: a great split stone, its hollow lined with violet crystals bursting out (about 9 m). */
+/** The Geode: a great stone split in two, the halves fallen apart, each cut face a bowl of violet crystals (about 9 m). */
 export function geode() {
   const g = new THREE.Group();
-  // The rind: a cracked boulder, its top split open.
-  const rind = boulder(9, 0.75, 4, 0.8);
-  const rp = rind.attributes.position;
-  for (let i = 0; i < rp.count; i++) {
-    const y = rp.getY(i);
-    if (y > 1.2) rp.setY(i, 1.2 + (y - 1.2) * 0.25); // (the top broken away)
+  const rand = seededRandom(41);
+  const rinds = [];
+  const crystals = [];
+  const GAP = 1.5;
+  for (const side of [-1, 1]) {
+    // Half a boulder: everything past the split pushed back onto a flat face.
+    const half = boulder(9, 0.75, 4 + (side > 0 ? 3 : 0), 0.8);
+    const hp = half.attributes.position;
+    let ry = 0, rz = 0;
+    for (let i = 0; i < hp.count; i++) {
+      if (hp.getX(i) * side < 0) hp.setX(i, 0);
+      ry = Math.max(ry, Math.abs(hp.getY(i)));
+      rz = Math.max(rz, Math.abs(hp.getZ(i)));
+    }
+    half.computeVertexNormals();
+    half.translate(side * GAP, 2.4, 0);
+    half.rotateY(side * 0.4); // (the halves fallen open like a book)
+    rinds.push(half);
+    // The lining: crystals packed over the cut face inside a band of rind, pointing out of it.
+    for (let k = 0; k < 150; k++) {
+      const a = rand() * Math.PI * 2;
+      const rr = Math.sqrt(rand()) * 0.74;
+      const y = Math.sin(a) * rr * ry, z = Math.cos(a) * rr * rz;
+      const len = (0.35 + rand() * 0.9) * (1.1 - rr * 0.6);
+      const sh = shard(0.1 + rand() * 0.16, len, 6, k * 1.31 + side, 0.03);
+      sh.rotateX((rand() - 0.5) * 0.9);
+      sh.rotateZ(-side * Math.PI / 2 + (rand() - 0.5) * 0.9); // (tips toward the gap)
+      sh.translate(side * GAP - side * 0.05, 2.4 + y, z);
+      sh.rotateY(side * 0.4);
+      crystals.push(sh);
+    }
   }
-  rind.computeVertexNormals();
-  rind.translate(0, 2.4, 0);
-  g.add(rockMesh(rind, '#6a6460', 5));
-  // The crystals: a dense cluster of pointed prisms fanning up out of the opening.
-  const parts = [];
-  for (let i = 0; i < 26; i++) {
-    const a = i * 2.39996;
-    const d = Math.sqrt(i / 26) * 3.4;
-    const h = 2 + (1 - d / 3.4) * 5 + (i % 3);
-    const sh = shard(0.35 + (1 - d / 3.4) * 0.5, h, 6, i * 1.7, 0.04);
-    sh.rotateX(Math.sin(a) * d * 0.14);
-    sh.rotateZ(-Math.cos(a) * d * 0.14);
-    sh.translate(Math.cos(a) * d * 0.8, 2.6, Math.sin(a) * d * 0.8);
-    parts.push(sh);
-  }
-  const amethyst = new THREE.Mesh(mergeGeometries(parts), glassMaterial('#b58cf0', '#8a4fd8', 0.45));
+  g.add(rockMesh(mergeGeometries(rinds), '#6a6460', 5));
+  // (inside, behind the crystals, the hollow is dark: the cut faces of the halves show it)
+  const amethyst = new THREE.Mesh(mergeGeometries(crystals), new THREE.MeshPhysicalMaterial({ color: '#9a78cf', roughness: 0.18, metalness: 0, transmission: 0.3, thickness: 0.6, ior: 1.54, clearcoat: 0.8, clearcoatRoughness: 0.15, emissive: '#5a2fa0', emissiveIntensity: 0.12 }));
   amethyst.castShadow = amethyst.receiveShadow = true;
   g.add(amethyst);
   return g;
@@ -484,26 +519,42 @@ export function whaleRibs() {
     return ng;
   };
   // Ribs: each a curved bone from the spine down into the sand on one side, flattened and tapering.
+  // Years on the beach have broken some, pushed others over, and the spine itself sags and sinks
+  // toward the tail: no two ribs alike.
+  const rand = seededRandom(13);
   for (let i = 0; i < 11; i++) {
-    const z = (i - 5) * 1.45;
-    const size = 3.8 - Math.abs(i - 4) * 0.33;
+    const z = (i - 5) * 1.45 + (rand() - 0.5) * 0.35;
+    const sink = Math.max(0, (5 - i) * 0.16) + (rand() - 0.5) * 0.15; // (the tail end deeper in the sand)
+    const spineY = 3.1 - sink;
+    const size = (3.8 - Math.abs(i - 4) * 0.33) * (0.88 + rand() * 0.24);
     for (const side of [-1, 1]) {
-      if (i > 8 && side > 0) continue; // (a few washed away)
+      if ((i > 8 && side > 0) || rand() < 0.1) continue; // (a few washed away)
+      const broken = rand() < 0.3 ? 0.45 + rand() * 0.35 : 1; // (snapped off part way down)
+      const lean = (rand() - 0.5) * 0.35 + side * rand() * 0.25; // (pushed over by the sand)
+      const twist = (rand() - 0.5) * 0.25;
       const pts = [];
       for (let k = 0; k <= 10; k++) {
-        const t = k / 10;
+        const t = (k / 10) * broken;
         const a = t * Math.PI * 0.62;
-        pts.push(new THREE.Vector3(side * Math.sin(a) * size * 1.1, 3.1 - (1 - Math.cos(a)) * size * 1.15, z + t * t * 0.6));
+        const v = new THREE.Vector3(side * Math.sin(a) * size * 1.1, spineY - (1 - Math.cos(a)) * size * 1.15, z + t * t * 0.6 + t * twist * 2);
+        v.applyAxisAngle(new THREE.Vector3(0, 0, 1), lean * t);
+        pts.push(v);
       }
       const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.TubeGeometry(curve, 16, 0.16 - Math.abs(i - 4) * 0.006, 6, false);
+      const tube = new THREE.TubeGeometry(curve, 16, (0.16 - Math.abs(i - 4) * 0.006) * (0.85 + rand() * 0.3), 7, false);
       tube.scale(1, 1, 0.8);
       parts.push(paint(tube));
+      if (broken < 1) { // the broken end lying in the sand below
+        const end = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pts[10].clone().setY(0.15), pts[10].clone().add(new THREE.Vector3(side * 0.8, 0, 0.6)).setY(0.12)]), 4, 0.11, 6, false);
+        parts.push(paint(end));
+      }
     }
-    // A vertebra on the spine above each pair.
-    const v = boulder(0.75, 0.8, i, 0.6);
-    v.translate(0, 3.15, z);
-    parts.push(paint(v.index ? v.toNonIndexed() : v));
+    // A vertebra on the spine above each pair (some lost).
+    if (rand() < 0.85) {
+      const v = boulder(0.75 * (0.85 + rand() * 0.3), 0.8, i, 0.6);
+      v.translate((rand() - 0.5) * 0.2, spineY + 0.05, z);
+      parts.push(paint(v.index ? v.toNonIndexed() : v));
+    }
   }
   // The skull, half buried, and one jawbone lying on the sand.
   const skull = boulder(3.6, 0.55, 21, 0.5);
