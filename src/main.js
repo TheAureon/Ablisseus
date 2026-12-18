@@ -439,7 +439,7 @@ if (CONFIG.debug.gui) {
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
 const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', CONFIG.render.godRays], ['bloom', bloomCfg], ['colour grade', grade]] }); // (light shafts and bloom: their settings, which the frame loop follows)
-window.TERRA = { drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { startAudio, drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 /** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */
@@ -609,7 +609,6 @@ function announceLandmark(position) {
 }
 
 // Surroundings that are a little costly to work out are refreshed a few times a second.
-const woodedBiomes = ['pines', 'autumn', 'jungle', 'marsh', 'fungal', 'bamboo', 'birch'].map(biomeIndex).filter((i) => i >= 0);
 const surroundings = { water: 0, timer: 0 };
 const frameWeights = new Float32Array(BIOME_NAMES.length); // this frame's biome mix, kept separate from the shared scratch array
 
@@ -649,18 +648,19 @@ function frameLoop() {
   surroundings.timer -= dt;
   if (surroundings.timer <= 0) {
     surroundings.timer = 0.25;
-    surroundings.water = Math.max(waterNearness(player.position.x, player.position.z), 0.8 * (1 - Math.min(1, distanceToRiver(player.position.x, player.position.z) / 28)));
+    surroundings.sea = waterNearness(player.position.x, player.position.z);
+    surroundings.river = 1 - Math.min(1, distanceToRiver(player.position.x, player.position.z) / 35);
+    surroundings.water = Math.max(surroundings.sea, 0.8 * surroundings.river);
   }
   updateSoundscape(dt, {
     wind: blend(weights, 'wind', 1) + THREE.MathUtils.smoothstep(altitude, 25, 80) * CONFIG.audio.altitudeWind,
     leaves: blend(weights, 'leaves', 0),
     birds: blend(weights, 'birds', 0),
     crickets: blend(weights, 'crickets', 0),
-    woods: woodedBiomes.reduce((sum, i) => sum + weights[i], 0),
     night,
-    water: surroundings.water,
+    sea: surroundings.sea ?? 0,
+    river: surroundings.river ?? 0,
     fire: 1 - THREE.MathUtils.smoothstep(fireDistance, 2, 28),
-    awe: Math.max(THREE.MathUtils.smoothstep(altitude, 22, 70), currentLandmark ? 0.8 : 0),
   });
 
   const focus = shadowFocus();

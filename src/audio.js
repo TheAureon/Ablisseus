@@ -1,27 +1,34 @@
-// The soundscape. Everything is synthesised in the browser — no audio files —
-// and mixed from where you are: biome, time of day, nearby water and fire.
+// The soundscape, mixed from where you are: biome, time of day, nearby water and fire.
+// The ambience is real field recordings (CC0, from Freesound; see CREDITS.md),
+// each a minute long and looped with a slow crossfade so there is no seam:
 //
-//   wind      always there; stronger and brighter in open or cold places
-//   leaves    rustling in wooded biomes
-//   water     lapping near lakes and the shore
-//   fire      a low roar and crackles near a campfire
-//   birds     daytime song, busier in lush biomes
+//   wind      always there; stronger in open or cold places and up high
+//   birds     daytime woodland birdsong, busier in lush biomes
 //   crickets  at night
-//   owls      now and then at night in the woods
-//   awe       a deep slow tone on high ground and at landmarks
-//   footsteps change with the ground: grass, sand, snow, path, water
+//   waves     surf, near the sea
+//   stream    running water, near the river
+//
+// Synthesised on top: leaf rustle in the woods, the campfire's roar and crackle,
+// and footsteps that change with the ground (grass, sand, snow, path, water).
 //
 // Volumes are in CONFIG.audio; how lively each biome is lives on the biome
 // itself (wind / leaves / birds / crickets in CONFIG.biomes.types).
 // Browsers only allow sound after a click, so startAudio() is called then.
 
 import { CONFIG } from './config.js';
+import windUrl from '../audio/wind.mp3?url';
+import birdsUrl from '../audio/birds.mp3?url';
+import cricketsUrl from '../audio/crickets.mp3?url';
+import wavesUrl from '../audio/waves.mp3?url';
+import streamUrl from '../audio/stream.mp3?url';
+
+const RECORDINGS = { wind: windUrl, birds: birdsUrl, crickets: cricketsUrl, waves: wavesUrl, stream: streamUrl };
 
 let ctx = null;
 let master = null;
 let noiseBuffer = null;
 const layers = {};
-const timers = { bird: 2, cricket: 1, owl: 20, crackle: 0.2 };
+const timers = { crackle: 0.2 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -51,6 +58,41 @@ function wobble(param, rate, depth) {
   amount.gain.value = depth;
   lfo.connect(amount).connect(param);
   lfo.start();
+}
+
+/**
+ * A looping recording with its own volume (silent until its file has loaded).
+ * It plays as overlapping copies, each fading in over the last few seconds of the one
+ * before, so the loop never clicks or gaps. Each layer starts at its own random point.
+ */
+function recordingLayer(url) {
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.connect(master);
+  const layer = { gain };
+  fetch(url)
+    .then((r) => r.arrayBuffer())
+    .then((data) => ctx.decodeAudioData(data))
+    .then((buffer) => {
+      const fade = 4;
+      const play = (when, offset) => {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const env = ctx.createGain();
+        const length = buffer.duration - offset;
+        env.gain.setValueAtTime(0, when);
+        env.gain.linearRampToValueAtTime(1, when + fade);
+        env.gain.setValueAtTime(1, when + length - fade);
+        env.gain.linearRampToValueAtTime(0, when + length);
+        source.connect(env).connect(gain);
+        source.start(when, offset);
+        const next = when + length - fade;
+        setTimeout(() => play(next, 0), Math.max(0, (next - ctx.currentTime - 10) * 1000)); // (queued early: background tabs delay timers)
+      };
+      play(ctx.currentTime + 0.05, Math.random() * Math.max(0, buffer.duration - 20));
+    })
+    .catch((err) => console.warn('[audio] Could not load a recording:', err));
+  return layer;
 }
 
 export function startAudio() {
@@ -97,37 +139,13 @@ export function startAudio() {
     data[data.length - seam + i] = data[data.length - seam + i] * (1 - t) + data[i] * t;
   }
 
-  layers.wind = noiseLayer('lowpass', 400, 0.6);
-  wobble(layers.wind.filter.frequency, 0.07, 180);
-  wobble(layers.wind.filter.frequency, 0.19, 70);
+  for (const [name, url] of Object.entries(RECORDINGS)) layers[name] = recordingLayer(url);
 
   layers.leaves = noiseLayer('bandpass', 2300, 0.35);
   wobble(layers.leaves.filter.frequency, 0.11, 500);
 
-  layers.water = noiseLayer('lowpass', 700, 0.4);
-  wobble(layers.water.filter.frequency, 0.16, 300); // waves washing in and out
-
   layers.fire = noiseLayer('lowpass', 210, 0.5);
 
-  // Awe: a very low, slowly breathing chord (root, fifth, octave) that you feel
-  // more than hear. It rises on high ground and near landmarks.
-  const awe = ctx.createGain();
-  awe.gain.value = 0;
-  const aweFilter = ctx.createBiquadFilter();
-  aweFilter.type = 'lowpass';
-  aweFilter.frequency.value = 420;
-  aweFilter.connect(awe).connect(master);
-  for (const [frequency, level] of [[55, 1], [55.4, 0.8], [82.4, 0.55], [110.3, 0.4], [164.8, 0.16], [220.6, 0.08]]) {
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = frequency;
-    const voice = ctx.createGain();
-    voice.gain.value = level;
-    wobble(voice.gain, 0.03 + Math.random() * 0.06, level * 0.45); // each voice swells on its own slow cycle
-    osc.connect(voice).connect(aweFilter);
-    osc.start();
-  }
-  layers.awe = { gain: awe };
 
   if (c.music) {
     const music = new Audio(c.music);
@@ -135,61 +153,6 @@ export function startAudio() {
     music.volume = c.musicVolume;
     music.play().catch((err) => console.warn('[audio] Could not play music:', err));
   }
-}
-
-/** One short synthesised note: a sine gliding between pitches, at a place in the stereo field. */
-function tone({ from, to = from, start, length, volume, pan = 0, attack = 0.018, type = 'sine' }) {
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, start);
-  osc.frequency.exponentialRampToValueAtTime(to, start + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0, start);
-  gain.gain.linearRampToValueAtTime(volume, start + Math.min(attack, length * 0.4));
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  const panner = ctx.createStereoPanner();
-  panner.pan.value = pan;
-  osc.connect(gain).connect(panner).connect(master);
-  osc.start(start);
-  osc.stop(start + length + 0.05);
-}
-
-// A few different birdsongs, each built from short gliding notes.
-const BIRD_SONGS = [
-  // two or three rising chirps
-  (t, v, pan) => {
-    const base = rand(2600, 3600);
-    const notes = 2 + Math.floor(Math.random() * 3);
-    for (let i = 0; i < notes; i++) tone({ from: base, to: base * rand(1.2, 1.45), start: t + i * 0.16, length: 0.09, volume: v, pan });
-  },
-  // a quick even trill
-  (t, v, pan) => {
-    const pitch = rand(3600, 4800);
-    const notes = 5 + Math.floor(Math.random() * 6);
-    for (let i = 0; i < notes; i++) tone({ from: pitch, to: pitch * 0.94, start: t + i * 0.065, length: 0.04, volume: v * 0.8, pan });
-  },
-  // a long falling whistle, then an answer
-  (t, v, pan) => {
-    const base = rand(2400, 3100);
-    tone({ from: base * 1.3, to: base, start: t, length: 0.32, volume: v, pan, attack: 0.04 });
-    tone({ from: base * 0.9, to: base * 1.15, start: t + 0.42, length: 0.22, volume: v * 0.9, pan, attack: 0.03 });
-  },
-  // a low two-note call, like a dove or cuckoo
-  (t, v, pan) => {
-    const base = rand(620, 820);
-    tone({ from: base * 1.25, to: base * 1.22, start: t, length: 0.24, volume: v * 1.3, pan, attack: 0.04 });
-    tone({ from: base, to: base * 0.97, start: t + 0.34, length: 0.34, volume: v * 1.3, pan, attack: 0.04 });
-  },
-];
-
-function cricketChirp(t, volume, pan, pitch) {
-  for (let i = 0; i < 3; i++) tone({ from: pitch, start: t + i * 0.038, length: 0.028, volume, pan, attack: 0.009 });
-}
-
-function owlHoot(t, volume, pan) {
-  const pitch = rand(300, 360);
-  tone({ from: pitch, to: pitch * 0.93, start: t, length: 0.4, volume, pan, attack: 0.08 });
-  tone({ from: pitch, to: pitch * 0.9, start: t + 0.62, length: 0.55, volume, pan, attack: 0.08 });
 }
 
 function fireCrackle(t, volume) {
@@ -210,10 +173,9 @@ function fireCrackle(t, volume) {
  * Call every frame. `env` describes the surroundings, each value roughly 0..1:
  *   wind, leaves, birds, crickets — from the biome you are in
  *   night  — 0 by day, 1 at night
- *   water  — how close open water is
+ *   sea    — how close the sea is
+ *   river  — how close the river is
  *   fire   — how close a campfire is
- *   woods  — how wooded it is here (for owls)
- *   awe    — how grand the moment is: high ground, or standing before a landmark
  */
 export function updateSoundscape(dt, env) {
   if (!ctx) return;
@@ -221,34 +183,15 @@ export function updateSoundscape(dt, env) {
   const now = ctx.currentTime;
   const set = (layer, volume) => layer.gain.gain.setTargetAtTime(volume, now, 0.9);
 
-  set(layers.wind, c.windVolume * env.wind * 1.6);
+  // (dawn and dusk choruses: birds sing most just after sunrise and before sunset)
+  const day = 1 - env.night;
+  set(layers.wind, c.windVolume * env.wind);
   set(layers.leaves, c.leavesVolume * env.leaves * 3);
-  set(layers.water, c.waterVolume * env.water * 1.6);
+  set(layers.birds, c.birdVolume * env.birds * day);
+  set(layers.crickets, c.cricketVolume * env.crickets * env.night);
+  set(layers.waves, c.waveVolume * env.sea);
+  set(layers.stream, c.streamVolume * env.river);
   set(layers.fire, c.fireVolume * env.fire * 0.9);
-  layers.awe.gain.gain.setTargetAtTime(c.aweVolume * (env.awe ?? 0), now, 3.5); // swells and fades slowly
-
-  // Birds by day
-  const birds = env.birds * (1 - env.night);
-  timers.bird -= dt;
-  if (timers.bird <= 0) {
-    if (birds > 0.03) pick(BIRD_SONGS)(now + 0.05, c.birdVolume * rand(0.25, 1), rand(-0.9, 0.9));
-    timers.bird = rand(1.2, 5.5) / Math.max(birds, 0.1);
-  }
-
-  // Crickets by night
-  const crickets = env.crickets * env.night;
-  timers.cricket -= dt;
-  if (timers.cricket <= 0) {
-    if (crickets > 0.03) cricketChirp(now + 0.03, c.cricketVolume * rand(0.3, 1) * crickets, rand(-1, 1), pick([3300, 3500, 3700, 3150]));
-    timers.cricket = rand(0.12, 0.5) / Math.max(crickets, 0.2);
-  }
-
-  // The occasional owl in the woods at night
-  timers.owl -= dt;
-  if (timers.owl <= 0) {
-    if (env.night * env.woods > 0.4) owlHoot(now + 0.05, c.owlVolume * rand(0.5, 1), rand(-0.8, 0.8));
-    timers.owl = rand(14, 38);
-  }
 
   // Fire crackles
   timers.crackle -= dt;

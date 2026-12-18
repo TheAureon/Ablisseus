@@ -98,7 +98,7 @@ src/
   body.js          your own body, seen when looking down
   map.js           the map (M), drawn from the world's own data
   atmosphere.js    shared shading: fog and mist, cloud and hill shadows, rim light, light shafts, colour grade
-  audio.js         synthesised soundscape: wind, leaves, water, fire, birds, crickets, footsteps
+  audio.js         soundscape: recorded wind, birds, crickets, waves, stream; synthesised leaves, fire, footsteps
   world/
     terrain.js     island height function, terrain mesh, beaches, the sea (waves, foam, tide)
     islands.js     the islands that make up the world
@@ -119,3 +119,10 @@ src/
 ## Credits
 
 Ground textures in `src/world/textures/` are from [Poly Haven](https://polyhaven.com) (CC0): forrest_ground_01, dry_ground_rocks, rock_face_03, gravelly_sand, snow_02.
+
+Ambient sound in `audio/` is cut from CC0 (public domain) recordings on [Freesound](https://freesound.org), as prepared by [omarchy-ambient](https://github.com/funcoder/omarchy-ambient):
+- wind: "Wind on bushes…, close to desert ground" by felix.blume (freesound.org/s/711106)
+- birds: "Forest quiet atmosphere with some birds" by felix.blume (freesound.org/s/414098)
+- crickets: "Crickets (close recording)" by felix.blume (freesound.org/s/476672)
+- waves: "Crashing Waves - Pacific Ocean" by SecureSubset (freesound.org/s/817075)
+- stream: "Relaxing River Sound" by IceVFX (freesound.org/s/722875)

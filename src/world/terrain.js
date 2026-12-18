@@ -409,8 +409,8 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
       shader.uniforms.uGroundBumps = { value: T.bumps };
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTerrainSize;\nattribute float aOcclusion;\nattribute float aWaterLevel;\nvarying float vWaterLevel;\nvarying float vOcclusion;\nvarying vec3 vNormalWorld;\nvarying vec2 vPathUv;\nvarying vec3 vGround;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;\nvOcclusion = aOcclusion;\nvWaterLevel = aWaterLevel;\nvNormalWorld = normal;\nvPathUv = position.xz / uTerrainSize + 0.5;');
+      .replace('#include <common>', '#include <common>\nuniform float uTerrainSize;\nattribute float aOcclusion;\nattribute float aWaterLevel;\nattribute vec2 aSandy;\nvarying vec2 vSandy;\nvarying float vWaterLevel;\nvarying float vOcclusion;\nvarying vec3 vNormalWorld;\nvarying vec2 vPathUv;\nvarying vec3 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;\nvOcclusion = aOcclusion;\nvWaterLevel = aWaterLevel;\nvSandy = aSandy;\nvNormalWorld = normal;\nvPathUv = position.xz / uTerrainSize + 0.5;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -425,6 +425,7 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
         varying vec3 vGround;
         varying float vOcclusion;
         varying float vWaterLevel;
+        varying vec2 vSandy;
         varying vec3 vNormalWorld;
         uniform float uTime;
         uniform float uCaustics;
@@ -512,11 +513,12 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
           // Which kind of ground: rock on steep slopes, sand on the beaches, snow where the
           // biome is white, grass where it is green, bare earth elsewhere (and in worn patches).
           float wRock = smoothstep(0.24, 0.46, steepness);
-          float wSand = (1.0 - wRock) * beach;
+          float sandy = max(beach, smoothstep(0.2, 0.8, vSandy.x));
+          float wSand = (1.0 - wRock) * sandy;
           // Snow: pale AND colourless (so pale sand, a warm yellow-white, never counts as snow).
           float sat = (max(baseCol.r, max(baseCol.g, baseCol.b)) - min(baseCol.r, min(baseCol.g, baseCol.b))) / max(max(baseCol.r, max(baseCol.g, baseCol.b)), 0.02);
           float snowy = smoothstep(0.38, 0.62, luma) * (1.0 - smoothstep(0.14, 0.3, sat));
-          float wSnow = (1.0 - wRock) * (1.0 - beach) * snowy;
+          float wSnow = (1.0 - wRock) * (1.0 - sandy) * snowy;
           float rest = max(0.0, 1.0 - wRock - wSand - wSnow);
           float worn = smoothstep(0.55, 0.85, fbm4(vGroundXZ * 0.07 + 77.0)) * 0.7 + pathWear;
           float wGrass = rest * clamp(green * 1.8, 0.0, 1.0) * (1.0 - clamp(worn, 0.0, 1.0));
@@ -549,6 +551,17 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
             float scour = fbm4(vGroundXZ * 0.06 + 31.0);
             vec3 snowAlb = vec3(0.78, 0.8, 0.84) * (0.97 + (dl - 1.0) * 0.06) * (0.96 + 0.06 * scour);
             diffuseColor.rgb = mix(diffuseColor.rgb, snowAlb, gSnow);
+          }
+          // Inland sand: darker coarse grains gather in the ripple troughs, and wind-sorted streaks run downwind.
+          if (wSand > 0.01 && vSandy.x > 0.01) {
+            vec2 wp = mat2(0.94, 0.34, -0.34, 0.94) * vGroundXZ;
+            float warp = aNoise(wp * vec2(0.12, 0.45)) * 3.0 + aNoise(wp * vec2(0.6, 1.8) + 3.0) * 0.5;
+            float saw = fract((wp.x * 24.0 + warp * 6.2832) / 6.2832);
+            float trough = smoothstep(0.7, 0.85, saw) * (1.0 - smoothstep(0.9, 1.0, saw));
+            float streaks = aNoise(vec2(wp.x * 0.05, wp.y * 0.6) + 21.0);
+            float rip = wSand * vSandy.y * near;
+            diffuseColor.rgb *= 1.0 - rip * trough * 0.2;
+            diffuseColor.rgb *= 1.0 + wSand * vSandy.x * (streaks - 0.5) * 0.12;
           }
           // Broad patchwork of lusher and drier grass, so a meadow isn't one even colour.
           float patchB = fbm4(vGroundXZ * 0.045 - 9.0);
@@ -635,6 +648,21 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
             }
             normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(n), 0.0)).xyz), fadeN));
           }
+        }
+        // Wind ripples in dry sand: long, wavy ridges a hand's width apart, steep on the lee side,
+        // bending round each other and breaking into forks, the way blown sand really lies.
+        float sandRipple = gW.w * vSandy.y * (1.0 - smoothstep(4.0, 30.0, length(vViewPosition)));
+        if (sandRipple > 0.01) {
+          vec2 wp = mat2(0.94, 0.34, -0.34, 0.94) * vGround.xz;
+          float warp = aNoise(wp * vec2(0.12, 0.45)) * 3.0 + aNoise(wp * vec2(0.6, 1.8) + 3.0) * 0.5;
+          float ph = wp.x * 24.0 + warp * 6.2832;
+          float saw = fract(ph / 6.2832);
+          // (slope of the ripple profile: a gentle rise to the crest, then a short steep drop)
+          float slope = saw < 0.78 ? 1.0 / 0.78 : -1.0 / 0.22;
+          float amp = 0.22 * smoothstep(0.15, 0.6, aNoise(wp * 0.25 + 11.0) + 0.3);
+          vec2 leanW = vec2(-slope * amp, 0.0) * mat2(0.94, 0.34, -0.34, 0.94);
+          vec3 nr = normalize(vec3(leanW.x, 1.0, leanW.y));
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(nr, 0.0)).xyz), sandRipple));
         }
         // Snowfields: wind-packed drifts and ripples (sastrugi), long across the wind, short along it.
         if (gSnow > 0.01) {
@@ -791,6 +819,7 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
       const tileColors = new Float32Array(positions.length);
       const tileOcclusion = new Float32Array(positions.length / 3);
       const tileWater = new Float32Array(positions.length / 3).fill(-100); // a river's level here (-100: none)
+      const tileSandy = new Float32Array((positions.length / 3) * 2); // how sandy the biome is here, and how rippled
       let highest = -Infinity;
       for (let j = 0; j <= h; j++) {
         for (let i = 0; i <= w; i++) {
@@ -806,6 +835,9 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
           }
           tileOcclusion[o / 3] = occlusion[k];
           if (localWater) tileWater[o / 3] = localWater(positions[o], positions[o + 2]);
+          const bw = biomeWeights(positions[o], positions[o + 2]);
+          tileSandy[(o / 3) * 2] = blend(bw, 'sandy', 0);
+          tileSandy[(o / 3) * 2 + 1] = blend(bw, 'dunes', 0);
         }
       }
       if (highest < water - 5) continue; // open sea
@@ -824,6 +856,7 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
       geo.setAttribute('color', new THREE.BufferAttribute(tileColors, 3));
       geo.setAttribute('aOcclusion', new THREE.BufferAttribute(tileOcclusion, 1));
       geo.setAttribute('aWaterLevel', new THREE.BufferAttribute(tileWater, 1));
+      geo.setAttribute('aSandy', new THREE.BufferAttribute(tileSandy, 2));
       geo.setIndex(index);
       const mesh = new THREE.Mesh(geo, material);
       mesh.receiveShadow = true;

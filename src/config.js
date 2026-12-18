@@ -270,7 +270,7 @@ export const CONFIG = {
       meadow:  { label: 'The Meadow',      ground: '#5f8f4a', groundAlt: '#7da052', heightScale: 0.8,  heightOffset: 0,   fog: 1.0,  motes: '#ffe9a8', wind: 0.8, leaves: 0.35, birds: 1.0, crickets: 1.0, footstep: 'grass', mapSymbol: 'tuft', mapDensity: 0.25 },
       pines:   { label: 'Pinewood',        ground: '#3f6a44', groundAlt: '#557a4a', heightScale: 1.15, heightOffset: 2,   fog: 1.35, motes: '#d8f0c0', wind: 0.7, leaves: 1.0, birds: 0.6, crickets: 0.5, footstep: 'grass', mapSymbol: 'pine', mapDensity: 0.75 },
       autumn:  { label: 'Emberwood',       ground: '#9a7b3c', groundAlt: '#b08a45', heightScale: 1.0,  heightOffset: 1,   fog: 1.15, motes: '#ffb870', wind: 0.8, leaves: 0.9, birds: 0.7, crickets: 0.7, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.6 },
-      desert:  { label: 'The Pale Dunes',  ground: '#d9c08a', groundAlt: '#cdaa72', heightScale: 0.45, heightOffset: 2.5, fog: 0.6,  motes: '#f5dfb0', bias: 0.08, wind: 1.2, leaves: 0.0, birds: 0.12, crickets: 0.5, footstep: 'sand', mapSymbol: 'dots', mapDensity: 0.5 },
+      desert:  { label: 'The Pale Dunes',  ground: '#d9c08a', groundAlt: '#cdaa72', sandy: 1, dunes: 1, heightScale: 0.45, heightOffset: 2.5, fog: 0.6,  motes: '#f5dfb0', bias: 0.08, wind: 1.2, leaves: 0.0, birds: 0.12, crickets: 0.5, footstep: 'sand', mapSymbol: 'dots', mapDensity: 0.5 },
       snow:    { label: 'Whitereach',      ground: '#e8eef2', groundAlt: '#cfdbe4', heightScale: 2.3,  heightOffset: 44,  fog: 1.6,  motes: '#ffffff', bias: -0.08, rockiness: 0.5, wind: 1.7, leaves: 0.1, birds: 0.08, crickets: 0.0, footstep: 'snow', mapSymbol: 'peak', mapDensity: 0.4 },
       blossom: { label: 'Blossom Hollow',  ground: '#7fae72', groundAlt: '#9cc48a', heightScale: 0.65, heightOffset: 0.5, fog: 0.9,  motes: '#ffc4dd', wind: 0.6, leaves: 0.6, birds: 1.2, crickets: 0.9, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.5 },
       // The small islands' own
@@ -279,7 +279,7 @@ export const CONFIG = {
       mesa:     { label: 'The Red Mesa',    ground: '#b4643f', groundAlt: '#c27a4c', heightScale: 0.9,  heightOffset: 24,    fog: 0.7,  motes: '#ffc9a0', rockiness: 1.6, rockColor: '#9a4a30', wind: 1.3, leaves: 0.0, birds: 0.15, crickets: 0.5, footstep: 'sand', mapSymbol: 'peak', mapDensity: 0.35, canyons: { floor: 3, tierHeight: 10, riser: 0.2, scale: 0.0068, width: 24, side: 0.5 } },
       bamboo:   { label: 'Bamboo Holm',     ground: '#6f8f45', groundAlt: '#86a352', heightScale: 0.7,  heightOffset: 1,    fog: 1.2,  motes: '#e8ffc0', wind: 0.9, leaves: 1.2, birds: 1.1, crickets: 1.0, footstep: 'grass', mapSymbol: 'tuft', mapDensity: 0.8 },
       birch:    { label: 'Birchwhite',      ground: '#8f8a4a', groundAlt: '#a39350', heightScale: 0.65, heightOffset: 1,    fog: 1.0,  motes: '#ffe7a0', wind: 0.8, leaves: 1.0, birds: 1.0, crickets: 0.8, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.7 },
-      atoll:    { label: 'Coral Key',       ground: '#dcd2b2', groundAlt: '#cdbf9a', heightScale: 0.25, heightOffset: -1.5, fog: 0.6,  motes: '#fff6d8', wind: 1.0, leaves: 0.3, birds: 0.7, crickets: 0.6, footstep: 'sand', mapSymbol: 'dots', mapDensity: 0.3 },
+      atoll:    { label: 'Coral Key',       ground: '#dcd2b2', groundAlt: '#cdbf9a', sandy: 1, dunes: 0.35, heightScale: 0.25, heightOffset: -1.5, fog: 0.6,  motes: '#fff6d8', wind: 1.0, leaves: 0.3, birds: 0.7, crickets: 0.6, footstep: 'sand', mapSymbol: 'dots', mapDensity: 0.3 },
       // The Far Isle's own
       jungle:   { label: 'The Green Deep',  ground: '#4a5a30', groundAlt: '#5e5236', heightScale: 1.05, heightOffset: 2,    fog: 1.7,  motes: '#c8ffb0', wind: 0.5, leaves: 1.1, birds: 1.5, crickets: 1.3, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.85 },
       lavender: { label: 'Violet Downs',    ground: '#7f8f5a', groundAlt: '#8e84a8', heightScale: 0.7,  heightOffset: 3,    fog: 0.85, motes: '#e3c8ff', wind: 0.9, leaves: 0.3, birds: 0.9, crickets: 0.9, footstep: 'grass', mapSymbol: 'tuft', mapDensity: 0.5 },
@@ -590,15 +590,16 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
   // All sound is synthesised; see audio.js. Set any volume to 0 to remove it.
   audio: {
     masterVolume: 1,
-    softness: 5200, // everything is rolled off above this pitch (Hz); lower = mellower, higher = crisper
-    windVolume: 0.09,
-    leavesVolume: 0.022,
-    waterVolume: 0.1,
+    softness: 12000, // everything is rolled off above this pitch (Hz); lower = mellower, higher = crisper
+    // Real recordings (each loudness-matched, so these are straight mix levels):
+    windVolume: 0.35,
+    birdVolume: 0.45,
+    cricketVolume: 0.35,
+    waveVolume: 0.6,
+    streamVolume: 0.5,
+    // Synthesised:
+    leavesVolume: 0.012,
     fireVolume: 0.14,
-    birdVolume: 0.035,
-    cricketVolume: 0.007,
-    owlVolume: 0.03,
-    aweVolume: 0.05, // a deep, slow tone that swells on high ground and at landmarks
     altitudeWind: 1.2, // extra wind at the top of the mountains
     footsteps: true, // soft synthesised footfalls
     footstepVolume: 0.085,
