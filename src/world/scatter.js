@@ -202,8 +202,8 @@ function placeLayer(layer, index, trails, base = null) {
       const hz = heightAt(x, z + r) - heightAt(x, z - r);
       const spreads = !settles && base.radius > base.height * 1.5;
       if (settles || spreads) {
-        // Rocks and driftwood lie along the slope; low spreading plants (ferns) half follow it, as fronds do.
-        _n.set(-hx / (2 * r), settles ? 1 : 2, -hz / (2 * r)).normalize();
+        // Rocks and driftwood lie along the slope, and so does the rosette of a low spreading plant (a fern).
+        _n.set(-hx / (2 * r), 1, -hz / (2 * r)).normalize();
         dummy.quaternion.setFromUnitVectors(UP, _n).multiply(_q.setFromAxisAngle(UP, yaw));
       }
       // Lower it until no part of its foot is above the ground, then bed it in a little.
@@ -216,9 +216,12 @@ function placeLayer(layer, index, trails, base = null) {
         _p.set(Math.cos(a) * base.radius * 0.85, base.bottom, Math.sin(a) * base.radius * 0.85).applyMatrix4(dummy.matrix);
         gap = Math.max(gap, _p.y - heightAt(_p.x, _p.z));
       }
-      // (too uneven: lowered that far, most of it would vanish into the ground; a low rock needs fairly even ground)
-      if (gap > (settles ? Math.max(0.1, Math.min(0.35 * height, 1.2)) : Math.max(0.3, Math.min(0.5 * height, 1.5)))) continue;
-      sink += gap + (settles ? Math.min(0.12 * height, 0.3) : 0.02);
+      // Bed it in only a little, in proportion to its size (a layer's fixed `sink` would bury a small rock
+      // whole). Where it would have to go deeper than a quarter of its height to touch down all round,
+      // the ground is too uneven for it: skip the spot rather than show it half swallowed.
+      const bed = settles ? Math.min(sink, 0.1 * height) : spreads ? 0.02 : sink + 0.02;
+      if (gap + bed > Math.max(0.05, (settles ? 0.3 : 0.25) * height)) continue;
+      sink = gap + bed;
     }
     dummy.position.set(x, y - sink, z);
     dummy.scale.setScalar(scale);
