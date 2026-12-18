@@ -15,7 +15,7 @@
 
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { heightAt, slopeAt, spawnPoint, addPad, addRoadBed } from './terrain.js';
+import { heightAt, slopeAt, spawnPoint, addPad, addRoadBed, addLevel } from './terrain.js';
 import { ISLANDS, islandIndexAt, islandByName } from './islands.js';
 import { riverAt, findBridges, distanceToRiver, tunnelAt } from './river.js';
 
@@ -456,6 +456,7 @@ export function createTrails(landmarks) {
   function addCamp(x, z, fromX, fromZ, withTent) {
     addPad(x, z, 8.5, 9); // level the ground first (wide enough for the tent behind the seats)
     campfires.push({ x, z });
+    addLevel(x, z, 3, 2.5); // (the fire and the log seats round it, flat even where a path runs close)
     const open = Math.atan2(fromZ - z, fromX - x); // direction of the open side
     for (const turn of [Math.PI / 2, Math.PI, -Math.PI / 2]) {
       const a = open + turn;
@@ -465,6 +466,7 @@ export function createTrails(landmarks) {
     if (withTent) {
       const a = open + Math.PI * 0.78; // behind the seats, off to one side
       props.tent.push({ x: x + Math.cos(a) * 5.2, z: z + Math.sin(a) * 5.2, rotation: Math.PI - a }); // opening faces the fire
+      addLevel(x + Math.cos(a) * 5.2, z + Math.sin(a) * 5.2, 2.6, 2.5); // (its own flat pitch)
     }
   }
 

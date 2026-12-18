@@ -238,7 +238,29 @@ export function addRoadBed(samples, width, blendWidth) {
 export { naturalHeightAt };
 
 /** Ground height — the single source of truth for the mesh, props and player. */
+/**
+ * A small patch levelled after everything else (clearings and path beds), so a tent or a camp's fire
+ * ring stands on flat ground even where a path passes close by. It takes the height its middle
+ * would have without it.
+ */
+const levels = [];
+export function addLevel(x, z, radius, blendWidth = 2) {
+  levels.push({ x, z, radius, blendWidth });
+}
+
 export function heightAt(x, z) {
+  let height = shapedHeightAt(x, z);
+  for (const lv of levels) {
+    const d = Math.hypot(x - lv.x, z - lv.z);
+    if (d >= lv.radius + lv.blendWidth) continue;
+    const flat = shapedHeightAt(lv.x, lv.z);
+    height = flat + (height - flat) * smoothstep(lv.radius, lv.radius + lv.blendWidth, d);
+  }
+  return height;
+}
+
+/** The ground with its clearings and path beds, before the small levelled patches (see addLevel). */
+function shapedHeightAt(x, z) {
   let height = naturalHeightAt(x, z);
 
   // Level clearings first, then path beds on top, so a path keeps its own grade right up to a clearing.
