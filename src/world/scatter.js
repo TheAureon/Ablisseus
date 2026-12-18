@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { applyAtmosphere } from '../atmosphere.js';
-import { heightAt, approxHeightAt, approxSlopeAt } from './terrain.js';
+import { heightAt, drawnHeightAt, approxHeightAt, approxSlopeAt } from './terrain.js';
 import { distanceToRiver, tunnelAt } from './river.js';
 import { makeImpostor } from './impostors.js';
 import { noise2, seededRandom, smoothstep } from './noise.js';
@@ -121,23 +121,44 @@ const _seat = new THREE.Object3D();
  * The height to stand a hand-placed object at (x, z) so no part of its foot is above the ground:
  * the same seating as the scattered things get. `bed`: how far it then sinks in.
  */
-export function seatY(object, x, z, rotationY = 0, scale = 1, bed = 0.03) {
+export function seatY(object, x, z, rotationY = 0, scale = 1, bed = 0.03, maxTilt = 0, into = null, edgeSlack = Infinity) {
   if (!bases.has(object)) bases.set(object, baseOf(object));
   const base = bases.get(object);
-  const y = heightAt(x, z);
+  const y = drawnHeightAt(x, z);
   if (!base) return y;
   _seat.position.set(x, y, z);
   _seat.rotation.set(0, rotationY, 0);
+  if (maxTilt > 0) {
+    // Lean with the ground under it, up to `maxTilt` (a log lies along a slope; a tent leans a little).
+    const r = Math.max(0.3, base.radius * scale * 0.7);
+    const hx = drawnHeightAt(x + r, z) - drawnHeightAt(x - r, z);
+    const hz = drawnHeightAt(x, z + r) - drawnHeightAt(x, z - r);
+    _n.set(-hx / (2 * r), 1, -hz / (2 * r)).normalize();
+    const angle = Math.min(Math.acos(Math.min(1, _n.y)), maxTilt);
+    if (angle > 1e-4) {
+      _p.set(_n.z, 0, -_n.x).normalize(); // (the axis it leans about)
+      _seat.quaternion.premultiply(_q.setFromAxisAngle(_p, angle));
+    }
+  }
   _seat.scale.setScalar(scale);
   _seat.updateMatrix();
-  let gap = 0;
-  // (the outline of its foot, and a ring halfway in, so a tent's pegs and its middle both touch down)
+  // Lower it until its middle (a ring halfway out) and its outer edge touch down. With `edgeSlack`,
+  // only that much further for the edge's sake: a tent's pegs and guy lines, or a log's far end on a
+  // hump, shouldn't drag the whole thing under the ground.
+  let inner = 0, outer = 0;
   for (let k = 0; k < 24; k++) {
     const a = (k / 12) * Math.PI * 2, rr = base.radius * (k < 12 ? 0.85 : 0.45);
     _p.set(Math.cos(a) * rr, base.bottom, Math.sin(a) * rr).applyMatrix4(_seat.matrix);
-    gap = Math.max(gap, _p.y - heightAt(_p.x, _p.z));
+    const gap = _p.y - drawnHeightAt(_p.x, _p.z);
+    if (k < 12) outer = Math.max(outer, gap);
+    else inner = Math.max(inner, gap);
   }
-  return y - gap - bed;
+  const lowered = y - Math.max(inner, Math.min(outer, inner + edgeSlack)) - bed;
+  if (into) {
+    into.position.set(x, lowered, z);
+    into.quaternion.copy(_seat.quaternion);
+  }
+  return lowered;
 }
 
 /** `base`: the shape's height and foot (see baseOf), so each item is seated on the ground around its whole base. */
@@ -172,7 +193,7 @@ function placeLayer(layer, index, trails, base = null) {
 
     if (distanceToRiver(x, z) < (layer.castShadow ? 1.5 : 0.2) || tunnelAt(x, z)) continue; // nothing growing in the river (or inside a tunnel's rock)
 
-    const y = heightAt(x, z); // the exact height, for the few that survive
+    const y = drawnHeightAt(x, z); // the ground as drawn, for the few that survive
     if (y < minH || y > maxH) continue;
 
     // (all three drawn first, so dropping an item below leaves every later one where it was)
@@ -192,14 +213,14 @@ function placeLayer(layer, index, trails, base = null) {
       let lo = y, hi = y;
       for (let k = 0; k < 18; k++) {
         const a = (k / 12) * Math.PI * 2 + (k >= 12 ? 0.26 : 0), rr = k >= 12 ? r * 0.5 : r;
-        const h = heightAt(x + Math.cos(a) * rr, z + Math.sin(a) * rr);
+        const h = drawnHeightAt(x + Math.cos(a) * rr, z + Math.sin(a) * rr);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);
       }
       // Not on a cliff edge or a near-vertical bank: there's no way to sit there naturally.
       if (hi - lo > (settles ? 2.2 : 1.0) * r + 0.25) continue;
-      const hx = heightAt(x + r, z) - heightAt(x - r, z);
-      const hz = heightAt(x, z + r) - heightAt(x, z - r);
+      const hx = drawnHeightAt(x + r, z) - drawnHeightAt(x - r, z);
+      const hz = drawnHeightAt(x, z + r) - drawnHeightAt(x, z - r);
       const spreads = !settles && base.radius > base.height * 1.5;
       if (settles || spreads) {
         // Rocks and driftwood lie along the slope, and so does the rosette of a low spreading plant (a fern).
@@ -214,7 +235,7 @@ function placeLayer(layer, index, trails, base = null) {
       for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2;
         _p.set(Math.cos(a) * base.radius * 0.85, base.bottom, Math.sin(a) * base.radius * 0.85).applyMatrix4(dummy.matrix);
-        gap = Math.max(gap, _p.y - heightAt(_p.x, _p.z));
+        gap = Math.max(gap, _p.y - drawnHeightAt(_p.x, _p.z));
       }
       // Bed it in only a little, in proportion to its size (a layer's fixed `sink` would bury a small rock
       // whole). Where it would have to go deeper than a quarter of its height to touch down all round,
@@ -629,6 +650,9 @@ export function treesForMirror(on) {
  * culled path as the scatter layers.
  * @param placements [{ x, z, rotation, scale }] — y snaps to the ground
  */
+// How far a hand-placed thing may lean with the slope under it (posts and lanterns stand plumb).
+const LEANS = { logSeat: 0.35, tent: 0.12 };
+
 export function createPlacedProps(template, name, placements, options = {}) {
   const group = new THREE.Group();
   const size = CONFIG.render.chunkSize;
@@ -641,10 +665,14 @@ export function createPlacedProps(template, name, placements, options = {}) {
     // (y: a set height, e.g. a boulder half under water; otherwise seated on the ground around its whole foot)
     // (`rest`: a set height, but never higher than resting on the ground; where the river runs deep its
     // boulders sit on the bed under the water rather than hanging at the surface)
-    let y = p.y ?? (p.tilt ? heightAt(p.x, p.z) : seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1));
-    if (p.rest) y = Math.min(y, seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1, 0.1 * (p.scale ?? 1)) - Math.abs(p.tilt ?? 0) * 0.5 * (p.scale ?? 1));
-    dummy.position.set(p.x, y, p.z);
-    dummy.rotation.set(p.tilt ?? 0, p.rotation ?? 0, (p.tilt ?? 0) * 0.6);
+    if (p.y === undefined && !p.tilt) {
+      seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1, 0.03, LEANS[name] ?? 0, dummy, LEANS[name] ? 0.08 : Infinity);
+    } else {
+      let y = p.y ?? drawnHeightAt(p.x, p.z);
+      if (p.rest) y = Math.min(y, seatY(template, p.x, p.z, p.rotation ?? 0, p.scale ?? 1, 0.1 * (p.scale ?? 1)) - Math.abs(p.tilt ?? 0) * 0.5 * (p.scale ?? 1));
+      dummy.position.set(p.x, y, p.z);
+      dummy.rotation.set(p.tilt ?? 0, p.rotation ?? 0, (p.tilt ?? 0) * 0.6);
+    }
     dummy.scale.setScalar(p.scale ?? 1);
     dummy.updateMatrix();
     const key = Math.floor(p.x / size) + ',' + Math.floor(p.z / size);

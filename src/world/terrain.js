@@ -810,6 +810,27 @@ export function approxHeightAt(x, z) {
   return (grid[k] * (1 - tx) + grid[k + 1] * tx) * (1 - tz) + (grid[k + resolution] * (1 - tx) + grid[k + resolution + 1] * tx) * tz;
 }
 
+/**
+ * The height of the ground as it is drawn: the ground mesh's own triangles between its points
+ * (3.6 m apart), which can sit a little above or below heightAt's exact curve between them. Things
+ * stood on the ground are seated on this, so none is buried in (or floats over) the drawn surface.
+ */
+export function drawnHeightAt(x, z) {
+  const { grid, resolution } = ensureHeightGrid();
+  const size = CONFIG.terrain.size;
+  const fx = (x / size + 0.5) * (resolution - 1);
+  const fz = (z / size + 0.5) * (resolution - 1);
+  const i = Math.floor(fx);
+  const j = Math.floor(fz);
+  if (i < 0 || j < 0 || i >= resolution - 1 || j >= resolution - 1) return heightAt(x, z);
+  const tx = fx - i;
+  const tz = fz - j;
+  const k = j * resolution + i;
+  const h00 = grid[k], h10 = grid[k + 1], h01 = grid[k + resolution], h11 = grid[k + resolution + 1];
+  // (each cell is split along the diagonal from its (i, j+1) corner to its (i+1, j) corner)
+  return tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+}
+
 /** Quick steepness from the same grid (see approxHeightAt). */
 export function approxSlopeAt(x, z) {
   return Math.hypot(approxHeightAt(x + 1, z) - approxHeightAt(x - 1, z), approxHeightAt(x, z + 1) - approxHeightAt(x, z - 1)) / 2;

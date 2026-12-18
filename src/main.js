@@ -11,7 +11,7 @@ import { CONFIG, QUALITY_PRESETS } from './config.js';
 import { atmosphere, FinishPass, GlowBloomPass, GodRaysPass, HillShadowBaker } from './atmosphere.js'; // (first: it upgrades the fog for every material made after)
 import { loadAssets } from './assets.js';
 import { loadGroundTextures } from './world/groundTextures.js';
-import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt, approxHeightAt } from './world/terrain.js';
+import { createTerrain, createWater, createHeightTexture, terrainUniforms, waterNearness, heightAt, approxHeightAt, drawnHeightAt } from './world/terrain.js';
 import { placeTidePools } from './world/shore.js';
 import { biomeWeights, blend, blendColor, dominant, biomeLabel, biomeIndex, BIOME_NAMES } from './world/biomes.js';
 import { scatterAudit, createScatter, createPlacedProps, updateScatter, updateShadowCasters, canopies, SMALL_PLANTS_LAYER, treesForMirror } from './world/scatter.js';
@@ -438,7 +438,7 @@ if (CONFIG.debug.gui) {
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
 const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', CONFIG.render.godRays], ['bloom', bloomCfg], ['colour grade', grade]] }); // (light shafts and bloom: their settings, which the frame loop follows)
-window.TERRA = { scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 /** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */
