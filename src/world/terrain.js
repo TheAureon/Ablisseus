@@ -1088,9 +1088,13 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
                + g1.y * (g0.x * texture2D(uHeightMap, vec2(p0.x, p1.y)).r + g1.x * texture2D(uHeightMap, p1).r);
         }
         // Surface detail used for lighting: the swell plus two layers of drifting ripples.
-        float surface(vec2 p) {
+        // Each layer of ripples fades out before it gets too fine for the pixels to show: past
+        // that it only flickers as speckle, like static. Mid-sized wavelets carry on further out.
+        float surface(vec2 p, vec3 fade) {
           return swell(p) * 0.35
-               + (wNoise(p * 0.55 + vec2(uTime * 0.35, uTime * 0.21)) + wNoise(p * 1.7 - vec2(uTime * 0.5, uTime * 0.28)) * 0.5) * 0.4;
+               + wNoise(p * 0.55 + vec2(uTime * 0.35, uTime * 0.21)) * 0.4 * fade.x
+               + wNoise(p * 1.7 - vec2(uTime * 0.5, uTime * 0.28)) * 0.2 * fade.y
+               + wNoise(mat2(0.6, -0.8, 0.8, 0.6) * p * 0.11 + vec2(uTime * 0.06, -uTime * 0.04)) * 1.6 * fade.z;
         }`,
       )
       .replace(
@@ -1115,7 +1119,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
 
         // Deep water darkens and turns bluer the further down the bottom drops.
         float deep = smoothstep(3.0, 22.0, depth);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.74, 0.92), deep);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.58, 0.82), deep);
         // Shallows: clear enough to see the sand through (tinted, not milky).
         float shallow = 1.0 - smoothstep(0.0, uShallowDepth, depth);
         diffuseColor.rgb = mix(diffuseColor.rgb, uShallowColor, shallow * 0.72);
@@ -1138,11 +1142,14 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
         // Light the surface as if it were rippled, fading the detail out with distance.
-        float rippleFade = uRipple * (1.0 - smoothstep(60.0, 700.0, distance(vWater.xz, cameraPosition.xz)));
-        float s0 = surface(vWater.xz);
-        float sx = surface(vWater.xz + vec2(0.4, 0.0));
-        float sz = surface(vWater.xz + vec2(0.0, 0.4));
-        vec3 rippled = normalize(vec3(-(sx - s0) / 0.4 * rippleFade, 1.0, -(sz - s0) / 0.4 * rippleFade));
+        float waterDist = distance(vWater.xz, cameraPosition.xz);
+        float rippleFade = uRipple * (1.0 - smoothstep(300.0, 1400.0, waterDist));
+        vec3 layerFade = vec3(1.0 - smoothstep(70.0, 200.0, waterDist), 1.0 - smoothstep(18.0, 60.0, waterDist), 0.35 + 0.65 * smoothstep(20.0, 120.0, waterDist));
+        float eps = mix(0.4, 3.0, smoothstep(30.0, 300.0, waterDist)); // (the slope measured over a wider step far away)
+        float s0 = surface(vWater.xz, layerFade);
+        float sx = surface(vWater.xz + vec2(eps, 0.0), layerFade);
+        float sz = surface(vWater.xz + vec2(0.0, eps), layerFade);
+        vec3 rippled = normalize(vec3(-(sx - s0) / eps * rippleFade, 1.0, -(sz - s0) / eps * rippleFade));
         // Far out: the long swell and drifting wind patches (calmer, glassier lanes between them),
         // which is what keeps open water from looking like a flat painted sheet.
         float farFade = smoothstep(40.0, 260.0, distance(vWater.xz, cameraPosition.xz));
@@ -1175,7 +1182,8 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         // Glitter: here and there a ripple throws the sun straight back at you.
         vec3 sunView = (viewMatrix * vec4(uFogSunDir, 0.0)).xyz;
         float mirror = pow(max(dot(reflect(-normalize(vViewPosition), normal), sunView), 0.0), 18.0) * seaShown;
-        float spark = smoothstep(0.86, 0.97, aNoise(vWater.xz * 7.0 + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + aNoise(vWater.xz * 19.0 - uTime * 2.3) * 0.4);
+        float glintScale = 1.0 / (1.0 + distance(vWater.xz, cameraPosition.xz) / 30.0); // (bigger glints far off: no speckle)
+        float spark = smoothstep(0.86, 0.97, wNoise(vWater.xz * 7.0 * glintScale + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + wNoise(vWater.xz * 19.0 * glintScale - uTime * 2.3) * 0.4);
         outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - waterFoam) * atmoCloudLight();
         #include <opaque_fragment>`,
       );
