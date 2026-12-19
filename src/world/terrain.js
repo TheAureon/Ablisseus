@@ -611,8 +611,9 @@ export function createTerrain(pathTexture = null, canopies = [], ground = null) 
         float under = max(uSeaLevel, vWaterLevel) - vGround.y;
         if (under > 0.0 && uCaustics > 0.0) {
           vec2 cp = vGroundXZ * 0.55;
-          float c1 = aNoise(cp + vec2(uTime * 0.28, uTime * 0.17));
-          float c2 = aNoise(cp * 1.31 - vec2(uTime * 0.22, uTime * 0.31) + 11.0);
+          // (each layer turned to its own angle: two grids lying square to each other draw squares)
+          float c1 = aNoise(mat2(0.825, 0.565, -0.565, 0.825) * cp + vec2(uTime * 0.28, uTime * 0.17));
+          float c2 = aNoise(mat2(-0.317, 0.948, -0.948, -0.317) * cp * 1.31 - vec2(uTime * 0.22, uTime * 0.31) + 11.0);
           float web = pow(1.0 - abs(c1 - c2), 9.0);
           diffuseColor.rgb *= 1.0 + web * uCaustics * smoothstep(0.0, 0.25, under) * (1.0 - smoothstep(1.2, 3.5, under)) * 1.6 * (1.0 - 0.8 * inRiver);
         }`,
@@ -1062,7 +1063,30 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float waterDepth = 10.0;
         float seaShown = 1.0;
         ${NOISE_GLSL}
-        float wNoise(vec2 p) { return aNoise(p); }
+        // (two noise grids laid at different angles and averaged: one alone shows its square
+        // cells in the ripples' light, like a quilt)
+        float wNoise(vec2 p) {
+          float a = aNoise(mat2(0.825, 0.565, -0.565, 0.825) * p);
+          float b = aNoise(mat2(-0.317, 0.948, -0.948, -0.317) * p + 17.3);
+          return (a + b - 1.0) * 1.35 + 0.5;
+        }
+        // The ground's height under the water, smoothly curved between its sample points (a plain
+        // lookup blends them in straight lines, and the shallows' colour and the rolling foam then
+        // follow the grid's squares).
+        float smoothGround(vec2 uv) {
+          vec2 t = uv * (uHeightTexels - 1.0);
+          vec2 i = floor(t); vec2 f = t - i;
+          vec2 f2 = f * f, f3 = f2 * f;
+          vec2 w0 = (-f3 + 3.0 * f2 - 3.0 * f + 1.0) / 6.0;
+          vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+          vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+          vec2 w3 = f3 / 6.0;
+          vec2 g0 = w0 + w1, g1 = w2 + w3;
+          vec2 p0 = (i - 1.0 + w1 / g0 + 0.5) / uHeightTexels;
+          vec2 p1 = (i + 1.0 + w3 / g1 + 0.5) / uHeightTexels;
+          return g0.y * (g0.x * texture2D(uHeightMap, p0).r + g1.x * texture2D(uHeightMap, vec2(p1.x, p0.y)).r)
+               + g1.y * (g0.x * texture2D(uHeightMap, vec2(p0.x, p1.y)).r + g1.x * texture2D(uHeightMap, p1).r);
+        }
         // Surface detail used for lighting: the swell plus two layers of drifting ripples.
         float surface(vec2 p) {
           return swell(p) * 0.35
@@ -1082,30 +1106,33 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         vec2 shoreUv = (vWater.xz + warp) / uTerrainSize + 0.5;
         float inside = step(0.0, groundUv.x) * step(groundUv.x, 1.0) * step(0.0, groundUv.y) * step(groundUv.y, 1.0);
         // (texel centres sit on the terrain's vertices)
-        float ground = mix(uSeabed, texture2D(uHeightMap, (shoreUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r, inside);
+        float ground = mix(uSeabed, smoothGround(shoreUv), inside);
         float depth = vWater.y - ground;
         // (and drawn a touch inside where the water's sheet meets the ground, so the wandering
         // line, not the triangles' straight one, is the edge you see)
         depth -= 0.04 + wNoise(vWater.xz * 2.3 - uTime * 0.05) * 0.03;
         waterDepth = depth;
 
-        // Shallows: pale and clear enough to see the sand through.
+        // Deep water darkens and turns bluer the further down the bottom drops.
+        float deep = smoothstep(3.0, 22.0, depth);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.74, 0.92), deep);
+        // Shallows: clear enough to see the sand through (tinted, not milky).
         float shallow = 1.0 - smoothstep(0.0, uShallowDepth, depth);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uShallowColor, shallow * 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uShallowColor, shallow * 0.72);
         diffuseColor.a = mix(0.12, diffuseColor.a, smoothstep(0.0, uShallowDepth * 0.7, depth)) * smoothstep(-0.015, 0.0, depth);
 
         // Foam: a broken lace right at the edge, and soft lines rolling in over the shallows.
         float lace = wNoise(vWater.xz * 1.6 + uTime * 0.25) * 0.6 + wNoise(vWater.xz * 4.3 - uTime * 0.4) * 0.4;
-        float edge = 1.0 - smoothstep(0.0, 0.03 + lace * 0.1, depth);
+        float edge = (1.0 - smoothstep(0.0, 0.02 + lace * 0.07, depth)) * smoothstep(0.18, 0.5, lace); // (broken, not a solid line)
         float sets = sin(depth * 6.5 + uTime * 1.3 + wNoise(vWater.xz * 0.12) * 6.0);
         float rollers = smoothstep(0.82, 1.0, sets) * smoothstep(0.03, 0.18, depth) * (1.0 - smoothstep(0.5, 1.5, depth)) * smoothstep(0.35, 0.7, lace);
         // (not inside a river channel: the river's own water is there)
         seaShown = 1.0 - texture2D(uRiverMask, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r * inside;
         diffuseColor.a *= seaShown;
-        float foam = clamp(edge * 0.9 + rollers * 0.75, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
+        float foam = clamp(edge * 0.75 + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
-        diffuseColor.a = max(diffuseColor.a, foam * 0.92);`,
+        diffuseColor.a = max(diffuseColor.a, foam * 0.8);`,
       )
       .replace(
         '#include <normal_fragment_begin>',
@@ -1116,6 +1143,13 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float sx = surface(vWater.xz + vec2(0.4, 0.0));
         float sz = surface(vWater.xz + vec2(0.0, 0.4));
         vec3 rippled = normalize(vec3(-(sx - s0) / 0.4 * rippleFade, 1.0, -(sz - s0) / 0.4 * rippleFade));
+        // Far out: the long swell and drifting wind patches (calmer, glassier lanes between them),
+        // which is what keeps open water from looking like a flat painted sheet.
+        float farFade = smoothstep(40.0, 260.0, distance(vWater.xz, cameraPosition.xz));
+        float k2 = 6.2831 / (uWaveLength * 3.0);
+        vec2 longSwell = vec2(cos(dot(vWater.xz, vec2(0.8, 0.6)) * k2 + uTime * 0.5), cos(dot(vWater.xz, vec2(-0.3, 0.95)) * k2 * 1.6 + uTime * 0.6) * 0.6);
+        float windPatch = wNoise(vWater.xz * 0.006 + vec2(uTime * 0.004, uTime * 0.002));
+        rippled = normalize(rippled + vec3(longSwell.x * 0.8, 0.0, longSwell.y) * 0.05 * farFade * (0.4 + windPatch));
         normal = normalize((viewMatrix * vec4(rippled, 0.0)).xyz);`,
       )
       // Seen at a glancing angle, water mirrors the sky; looking straight down, you see into it.
@@ -1141,8 +1175,8 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         // Glitter: here and there a ripple throws the sun straight back at you.
         vec3 sunView = (viewMatrix * vec4(uFogSunDir, 0.0)).xyz;
         float mirror = pow(max(dot(reflect(-normalize(vViewPosition), normal), sunView), 0.0), 18.0) * seaShown;
-        float spark = smoothstep(0.78, 0.95, aNoise(vWater.xz * 7.0 + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + aNoise(vWater.xz * 19.0 - uTime * 2.3) * 0.4);
-        outgoingLight += uFogSunColor * mirror * spark * 40.0 * uGlitter * (1.0 - waterFoam) * atmoCloudLight();
+        float spark = smoothstep(0.86, 0.97, aNoise(vWater.xz * 7.0 + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + aNoise(vWater.xz * 19.0 - uTime * 2.3) * 0.4);
+        outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - waterFoam) * atmoCloudLight();
         #include <opaque_fragment>`,
       );
   };
