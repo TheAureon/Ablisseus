@@ -9,13 +9,16 @@
 //   stream    running water, near the river
 //
 // Synthesised on top: leaf rustle in the woods, the campfire's roar and crackle,
-// and footsteps that change with the ground (grass, sand, snow, path, water).
+// footsteps that change with the ground (grass, sand, snow, path, water), and awe:
+// a slow, warm pad that swells on high ground and before the landmarks (awePad.js),
+// while the wind eases beneath it.
 //
 // Volumes are in CONFIG.audio; how lively each biome is lives on the biome
 // itself (wind / leaves / birds / crickets in CONFIG.biomes.types).
 // Browsers only allow sound after a click, so startAudio() is called then.
 
 import { CONFIG } from './config.js';
+import { createAwePad } from './awePad.js';
 import windUrl from '../audio/wind.mp3?url';
 import birdsUrl from '../audio/birds.mp3?url';
 import cricketsUrl from '../audio/crickets.mp3?url';
@@ -140,6 +143,7 @@ export function startAudio() {
   }
 
   for (const [name, url] of Object.entries(RECORDINGS)) layers[name] = recordingLayer(url);
+  layers.awe = createAwePad(ctx, master);
 
   layers.leaves = noiseLayer('bandpass', 2300, 0.35);
   wobble(layers.leaves.filter.frequency, 0.11, 500);
@@ -176,6 +180,7 @@ function fireCrackle(t, volume) {
  *   sea    — how close the sea is
  *   river  — how close the river is
  *   fire   — how close a campfire is
+ *   awe    — how grand the moment is: high ground, or standing before a landmark
  */
 export function updateSoundscape(dt, env) {
   if (!ctx) return;
@@ -185,7 +190,9 @@ export function updateSoundscape(dt, env) {
 
   // (dawn and dusk choruses: birds sing most just after sunrise and before sunset)
   const day = 1 - env.night;
-  set(layers.wind, c.windVolume * env.wind);
+  const awe = env.awe ?? 0;
+  layers.awe.set(awe, now, c.aweVolume);
+  set(layers.wind, c.windVolume * env.wind * (1 - 0.5 * awe)); // (the wind eases as the awe swells)
   set(layers.leaves, c.leavesVolume * env.leaves * 3);
   set(layers.birds, c.birdVolume * env.birds * day);
   set(layers.crickets, c.cricketVolume * env.crickets * env.night);

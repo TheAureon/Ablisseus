@@ -660,6 +660,7 @@ function frameLoop() {
     night,
     sea: surroundings.sea ?? 0,
     river: surroundings.river ?? 0,
+    awe: Math.max(THREE.MathUtils.smoothstep(altitude, 22, 70), currentLandmark ? 0.8 : 0),
     fire: 1 - THREE.MathUtils.smoothstep(fireDistance, 2, 28),
   });
 

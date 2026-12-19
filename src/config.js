@@ -600,6 +600,7 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     // Synthesised:
     leavesVolume: 0.012,
     fireVolume: 0.14,
+    aweVolume: 0.6, // the warm swell on high ground and before the landmarks (0 = off)
     altitudeWind: 1.2, // extra wind at the top of the mountains
     footsteps: true, // soft synthesised footfalls
     footstepVolume: 0.085,
