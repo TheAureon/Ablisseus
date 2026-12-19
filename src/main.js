@@ -26,6 +26,7 @@ import { createSky, SHADOW_MARGIN } from './world/sky.js';
 import { createSeaReflection } from './world/seaReflection.js';
 import { createSelfTest } from './selftest.js';
 import { createMotes } from './world/motes.js';
+import { createPetals } from './world/petals.js';
 import { createPlayer } from './player.js';
 import { createBody } from './body.js';
 import { createMap } from './map.js';
@@ -236,6 +237,10 @@ const horizon = createHorizon();
 scene.add(horizon.object);
 const motes = createMotes();
 scene.add(motes.object);
+const petals = createPetals();
+scene.add(petals.object);
+const petalLight = new THREE.Color();
+const petalState = { amount: 0 }; // (eased toward where you are)
 
 const player = createPlayer(camera, canvas);
 
@@ -250,7 +255,7 @@ player.onStep = (strength, inWater) => {
 };
 const body = createBody(templates.body);
 scene.add(body.object);
-reflectionHidden.push(water, riverWater.object, motes.object, body.object); // (not drawn in the sea's mirror image)
+reflectionHidden.push(water, riverWater.object, motes.object, petals.object, body.object); // (not drawn in the sea's mirror image)
 
 // ── Map ─────────────────────────────────────────────────────────────────────
 const map = createMap({ landmarks, trails });
@@ -439,7 +444,7 @@ if (CONFIG.debug.gui) {
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
 const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', CONFIG.render.godRays], ['bloom', bloomCfg], ['colour grade', grade]] }); // (light shafts and bloom: their settings, which the frame loop follows)
-window.TERRA = { startAudio, tidePools, drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { petalState, startAudio, tidePools, drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 /** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */
@@ -580,6 +585,7 @@ function adaptResolution(rawDt) {
   }
 }
 const moteColor = new THREE.Color(CONFIG.motes.color);
+const petalAmbient = new THREE.Color();
 const moteTarget = new THREE.Color();
 let biomeFog = 1;
 
@@ -697,7 +703,15 @@ function frameLoop() {
   finish.uniforms.uGolden.value = golden * (CONFIG.render.grade.golden ?? 0);
   shafts *= 1 + 0.5 * golden; // (and its light shafts run a little stronger)
   godRays.aim(sunOnScreen.x * 0.5 + 0.5, sunOnScreen.y * 0.5 + 0.5, shafts, camera.aspect);
-  motes.update(elapsed, camera.position, sky.state.motes, moteColor);
+  // Fireflies: from dusk on the specks turn into slow, blinking yellow-green lights.
+  const fireflies = THREE.MathUtils.smoothstep(sky.state.stars, 0.1, 0.7);
+  motes.update(elapsed, camera.position, sky.state.motes, moteColor, fireflies);
+  // Cherry petals drift wherever the cherries are in bloom (and fade in and out as you come and go).
+  const petalTarget = blend(weights, 'petals', 0) * CONFIG.petals;
+  petalState.amount += (petalTarget - petalState.amount) * Math.min(1, dt * 0.5);
+  petalLight.copy(sky.state.lightColor).multiplyScalar(sky.state.lightIntensity * 0.22)
+    .add(petalAmbient.copy(sky.state.ambientSky).multiplyScalar(sky.state.ambientIntensity * 0.55));
+  petals.update(elapsed, camera.position, petalState.amount, petalLight);
 
   waterColor.copy(water.userData.baseColor).lerp(sky.state.skyHorizon, CONFIG.water.skyTint);
   water.material.color.copy(waterColor);

@@ -272,7 +272,7 @@ export const CONFIG = {
       autumn:  { label: 'Emberwood',       ground: '#9a7b3c', groundAlt: '#b08a45', heightScale: 1.0,  heightOffset: 1,   fog: 1.15, motes: '#ffb870', wind: 0.8, leaves: 0.9, birds: 0.7, crickets: 0.7, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.6 },
       desert:  { label: 'The Pale Dunes',  ground: '#d9c08a', groundAlt: '#cdaa72', sandy: 1, dunes: 1, heightScale: 0.45, heightOffset: 2.5, fog: 0.6,  motes: '#f5dfb0', bias: 0.08, wind: 1.2, leaves: 0.0, birds: 0.12, crickets: 0.5, footstep: 'sand', mapSymbol: 'dots', mapDensity: 0.5 },
       snow:    { label: 'Whitereach',      ground: '#e8eef2', groundAlt: '#cfdbe4', heightScale: 2.3,  heightOffset: 44,  fog: 1.6,  motes: '#ffffff', bias: -0.08, rockiness: 0.5, wind: 1.7, leaves: 0.1, birds: 0.08, crickets: 0.0, footstep: 'snow', mapSymbol: 'peak', mapDensity: 0.4 },
-      blossom: { label: 'Blossom Hollow',  ground: '#7fae72', groundAlt: '#9cc48a', heightScale: 0.65, heightOffset: 0.5, fog: 0.9,  motes: '#ffc4dd', wind: 0.6, leaves: 0.6, birds: 1.2, crickets: 0.9, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.5 },
+      blossom: { label: 'Blossom Hollow',  ground: '#7fae72', groundAlt: '#9cc48a', heightScale: 0.65, heightOffset: 0.5, fog: 0.9,  motes: '#ffc4dd', petals: 1, wind: 0.6, leaves: 0.6, birds: 1.2, crickets: 0.9, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.5 },
       // The small islands' own
       crystal:  { label: 'Shardrock',       ground: '#3d3a48', groundAlt: '#4a4558', heightScale: 1.1,  heightOffset: 3,    fog: 0.9,  motes: '#d8b8ff', rockiness: 0.6, rockColor: '#34303e', wind: 1.1, leaves: 0.0, birds: 0.05, crickets: 0.2, footstep: 'sand', mapSymbol: 'peak', mapDensity: 0.4 },
       fungal:   { label: 'The Mycel Isle',  ground: '#4c5a6e', groundAlt: '#5e4f73', heightScale: 0.6,  heightOffset: 1,    fog: 1.6,  motes: '#a8f0ff', wind: 0.4, leaves: 0.2, birds: 0.2, crickets: 1.4, footstep: 'grass', mapSymbol: 'tree', mapDensity: 0.6 },
@@ -536,12 +536,15 @@ export const CONFIG = {
     planet: { enabled: true, direction: [-0.55, 0.3, -0.78], sizeDegrees: 11, colorA: '#c9b79c', colorB: '#8fa3c7' },
   },
 
+  petals: 1, // how many cherry petals drift through the air in Blossom Hollow (0 = none)
+
   // Drifting specks of light — pollen by day, fireflies by night.
   motes: {
     count: 500,
     box: [70, 14, 70], // volume around the player they live in
     size: 5,
     color: '#ffe9a8',
+    fireflyColor: '#d9f27a', // their colour from dusk on, when they blink like fireflies
   },
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -598,8 +601,8 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     // Real recordings (each loudness-matched, so these are straight mix levels):
     windVolume: 0.35,
     birdVolume: 0.45,
-    cricketVolume: 0.35,
-    waveVolume: 0.6,
+    cricketVolume: 0.22,
+    waveVolume: 0.45,
     streamVolume: 0.5,
     // Synthesised:
     leavesVolume: 0.012,

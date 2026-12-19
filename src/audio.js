@@ -98,6 +98,17 @@ function recordingLayer(url) {
   return layer;
 }
 
+/** The surf, softened: its hiss rolled off, so it reads as a hush rather than a roar. */
+function softened(layer, cutoff) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = cutoff;
+  lp.Q.value = 0.5;
+  layer.gain.disconnect();
+  layer.gain.connect(lp).connect(master);
+  return layer;
+}
+
 export function startAudio() {
   if (ctx) return;
   const c = CONFIG.audio;
@@ -143,6 +154,7 @@ export function startAudio() {
   }
 
   for (const [name, url] of Object.entries(RECORDINGS)) layers[name] = recordingLayer(url);
+  softened(layers.waves, 2200);
   layers.awe = createAwePad(ctx, master);
 
   layers.leaves = noiseLayer('bandpass', 2300, 0.35);
