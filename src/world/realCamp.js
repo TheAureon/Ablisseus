@@ -56,6 +56,20 @@ function plankMaterial(across = 1, along = 1, turn = false) {
   }));
 }
 
+/**
+ * Weathered wood for timbers mapped plank by plank (UVs in photo space, see river.js's bridges):
+ * the photo untiled, its relief, and per-vertex tint for each board's own weathering.
+ */
+export function timberMaterial() {
+  return (mats.timber ??= new THREE.MeshStandardMaterial({
+    map: photo(planksPhoto, 1, 1),
+    normalMap: photo(planksRelief, 1, 1, false),
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    vertexColors: true,
+    roughness: 0.9,
+  }));
+}
+
 // ── Textures ────────────────────────────────────────────────────────────────
 const textures = {};
 function painted(name, w, h, paint) {

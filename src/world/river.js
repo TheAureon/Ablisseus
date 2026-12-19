@@ -17,6 +17,7 @@ import { CONFIG } from '../config.js';
 import { applyAtmosphere, NOISE_GLSL } from '../atmosphere.js';
 import { groundBeforeRivers, heightAt, setCarver, groundColorAt, terrainMaterial, setGroundTint, setLocalWater } from './terrain.js';
 import { noise2, smoothstep, seededRandom } from './noise.js';
+import { timberMaterial } from './realCamp.js';
 
 /** The built rivers: [{ label, points: [{ x, z, s (water level), hw (half width), depth, foam }] }] */
 export const rivers = [];
@@ -642,7 +643,12 @@ export function findBridges(routes) {
   return bridges;
 }
 
-/** Wooden footbridges: plank deck on two beams, with posts and handrails. */
+/**
+ * Wooden footbridges: a deck of weathered planks on two beams, with posts, handrails and
+ * knee braces. Every board is its own piece of real wood: one plank of the photograph,
+ * picked at random, its grain running along the board, with its own weathering, a little
+ * play in how it was laid, and a finger's-width gap to the next.
+ */
 export function createBridges(bridges) {
   const group = new THREE.Group();
   if (!bridges.length) return group;
@@ -652,9 +658,34 @@ export function createBridges(bridges) {
   const e = new THREE.Euler(0, 0, 0, 'YXZ');
   const v = new THREE.Vector3();
   const one = new THREE.Vector3(1, 1, 1);
-  const box = (w, h, d, x, y, z, yaw, pitch) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    e.set(pitch, yaw, 0);
+  const rand = seededRandom(CONFIG.seed + 4242);
+  const PLANKS_IN_PHOTO = 9; // (the photograph shows nine boards side by side, grain running down it)
+  const PHOTO_LENGTH = 1.8; // metres of board the photograph's height stands for
+  /** A timber w × h × d (x, y, z); its grain runs along `grain` ('x', 'y' or 'z'). */
+  const timber = (w, h, d, x, y, z, yaw, pitch, grain, roll = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    const pos = g.attributes.position;
+    const nor = g.attributes.normal;
+    const uv = g.attributes.uv;
+    const col = Math.floor(rand() * PLANKS_IN_PHOTO);
+    const start = rand();
+    const size = { x: w, y: h, z: d };
+    const along = grain;
+    const tint = 0.82 + rand() * 0.42; // (some boards newer, some sun-bleached)
+    const green = rand() < 0.25 ? 0.9 : 1; // (a few with a trace of algae)
+    const colours = [];
+    for (let i = 0; i < pos.count; i++) {
+      const p = { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) };
+      const n = { x: Math.abs(nor.getX(i)), y: Math.abs(nor.getY(i)), z: Math.abs(nor.getZ(i)) };
+      // Across the board: the face's other axis (the end grain gets the board's width).
+      const faceAxes = ['x', 'y', 'z'].filter((k) => n[k] < 0.5);
+      const acrossAxis = faceAxes.find((k) => k !== along) ?? faceAxes[0];
+      const t = p[acrossAxis] / size[acrossAxis] + 0.5;
+      uv.setXY(i, (col + 0.06 + t * 0.88) / PLANKS_IN_PHOTO, start + p[along] / PHOTO_LENGTH);
+      colours.push(tint, tint * (green > 0.95 ? 1 : 1.02), tint * green);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+    e.set(pitch, yaw, roll);
     g.applyMatrix4(m.compose(v.set(x, y, z), q.setFromEuler(e), one));
     pieces.push(g);
   };
@@ -666,14 +697,20 @@ export function createBridges(bridges) {
     const yaw = Math.atan2(dx, dz);
     const at = (t) => [b.ax + dx * t, deckHeight(b, t), b.az + dz * t];
     const slope = (t) => Math.atan2(deckHeight(b, Math.min(1, t + 0.01)) - deckHeight(b, Math.max(0, t - 0.01)), len * 0.02);
-    // Planks across the deck.
-    const planks = Math.ceil(len / 0.3);
-    for (let i = 0; i < planks; i++) {
-      const t = (i + 0.5) / planks;
+    // Planks across the deck, each laid by hand: widths vary, small gaps, a little skew and sag.
+    let d = 0.02;
+    while (d < len - 0.1) {
+      const width = 0.2 + rand() * 0.09;
+      const t = (d + width / 2) / len;
       const [x, y, z] = at(t);
-      box(b.halfWidth * 2, 0.07, 0.27, x, y - 0.035, z, yaw, -slope(t));
+      const skew = (rand() - 0.5) * 0.035;
+      const sink = (rand() - 0.5) * 0.012;
+      const span = b.halfWidth * 2 + (rand() - 0.5) * 0.08;
+      const shift = (rand() - 0.5) * 0.05;
+      timber(span, 0.05, width, x + Math.cos(yaw) * shift, y - 0.025 + sink, z - Math.sin(yaw) * shift, yaw + skew, -slope(t), 'x', (rand() - 0.5) * 0.012);
+      d += width + 0.012 + rand() * 0.012;
     }
-    // Beams beneath, and posts and rails along both sides.
+    // Beams beneath, and posts, rails and braces along both sides.
     const posts = Math.max(2, Math.round(len / 1.6) + 1);
     for (const side of [-1, 1]) {
       const ox = (dz / len) * side;
@@ -686,16 +723,20 @@ export function createBridges(bridges) {
         const segLen = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
         const pitch = -Math.atan2(y1 - y0, Math.hypot(x1 - x0, z1 - z0));
         const w = b.halfWidth - 0.15;
-        box(0.12, 0.16, segLen, (x0 + x1) / 2 + ox * w, (y0 + y1) / 2 - 0.15, (z0 + z1) / 2 + oz * w, yaw, pitch); // beam
-        box(0.07, 0.07, segLen, (x0 + x1) / 2 + ox * (b.halfWidth - 0.04), (y0 + y1) / 2 + 0.9, (z0 + z1) / 2 + oz * (b.halfWidth - 0.04), yaw, pitch); // rail
+        timber(0.12, 0.18, segLen + 0.02, (x0 + x1) / 2 + ox * w, (y0 + y1) / 2 - 0.14, (z0 + z1) / 2 + oz * w, yaw, pitch, 'z'); // beam
+        timber(0.075, 0.09, segLen + 0.04, (x0 + x1) / 2 + ox * (b.halfWidth - 0.03), (y0 + y1) / 2 + 0.92, (z0 + z1) / 2 + oz * (b.halfWidth - 0.03), yaw, pitch, 'z'); // handrail
+        timber(0.05, 0.07, segLen, (x0 + x1) / 2 + ox * (b.halfWidth - 0.03), (y0 + y1) / 2 + 0.5, (z0 + z1) / 2 + oz * (b.halfWidth - 0.03), yaw, pitch, 'z'); // mid rail
       }
       for (let i = 0; i < posts; i++) {
         const [x, y, z] = at(i / (posts - 1));
-        box(0.1, 1.0, 0.1, x + ox * (b.halfWidth - 0.04), y + 0.45, z + oz * (b.halfWidth - 0.04), yaw, 0);
+        const lean = (rand() - 0.5) * 0.03;
+        timber(0.1, 1.08, 0.1, x + ox * (b.halfWidth - 0.03), y + 0.44, z + oz * (b.halfWidth - 0.03), yaw + lean, 0, 'y'); // (grain running up the post)
       }
     }
   }
-  const mesh = new THREE.Mesh(mergeGeometries(pieces), new THREE.MeshStandardMaterial({ color: '#7a5a3e', roughness: 0.9, flatShading: true }));
+  const geo = mergeGeometries(pieces);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, timberMaterial());
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.name = 'bridges';
   group.add(mesh);

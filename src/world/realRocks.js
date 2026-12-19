@@ -19,6 +19,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyAtmosphere } from '../atmosphere.js';
 import { seededRandom } from './noise.js';
 import { makeSnowy } from './realTrees.js';
+import { starfish } from './realPlants.js';
 import rockPhoto from './textures/rock.jpg';
 
 const noise = new SimplexNoise({ random: seededRandom(4242) });
@@ -612,5 +613,142 @@ export function cinderCone() {
   return g;
 }
 
+/**
+ * A tide pool (about 3.5 m across) on a rock shelf: a ring of wet, weed-hung boulders round a
+ * shallow basin of gravel and pink coralline crust, clear still water, and the life that
+ * lives there: anemones, mussel clumps, barnacles, wrack and a starfish.
+ */
+export function rockPool() {
+  const g = new THREE.Group();
+  const rand = seededRandom(2718);
+  const wet = new THREE.Color('#3f4042');
+  const dry = new THREE.Color('#8e8c88');
+  const weed = new THREE.Color('#3e4a26');
+  // The rim: boulders of different sizes, dark and weedy low down where the sea keeps them wet.
+  const rim = [];
+  const stones = 24;
+  for (let i = 0; i < stones; i++) {
+    const a = (i / stones) * Math.PI * 2 + (rand() - 0.5) * 0.3;
+    const r = 1.66 + (rand() - 0.5) * 0.3;
+    const size = 0.22 + rand() * 0.38;
+    const geo = sculpt(new THREE.IcosahedronGeometry(size / 2, 4).scale(1.2, 0.42 + rand() * 0.2, 0.8 + rand() * 0.5),
+      (p) => (fbm(p.x * 2.2 + i, p.y * 2.2, p.z * 2.2, 4, true) * 0.16 + fbm(p.x * 7 + i, p.y * 7, p.z * 7, 2) * 0.04) * size,
+      0.5,
+      (p) => {
+        const low = THREE.MathUtils.clamp(0.5 - p.y / (size * 0.5), 0, 1);
+        return dry.clone().lerp(wet, 0.3 + low * 0.7).lerp(weed, low * low * 0.35 * (0.5 + fbm(p.x * 5, p.y * 5, p.z * 5, 2)));
+      });
+    geo.rotateY(rand() * 6);
+    geo.translate(Math.cos(a) * r, size * 0.2, Math.sin(a) * r);
+    rim.push(geo);
+  }
+  g.add(rockMesh(mergeGeometries(rim), '#ffffff', 1.2, true)); // (grey stone: the photo's grain, not its warm colour)
+  // The basin: a shallow dish of grit and shell sand on an even grid, with muted patches of
+  // pink coralline crust and green weed, and the stone photo's grain for detail.
+  const grit = new THREE.Color('#8f897d');
+  const pink = new THREE.Color('#9c7c76');
+  const green = new THREE.Color('#5f6e3e');
+  const dish = new THREE.PlaneGeometry(3.5, 3.5, 70, 70).rotateX(-Math.PI / 2);
+  const dp = dish.attributes.position;
+  for (let k = 0; k < dp.count; k++) {
+    let x = dp.getX(k), z = dp.getZ(k);
+    const d = Math.hypot(x, z);
+    if (d > 1.75) { x *= 1.75 / d; z *= 1.75 / d; } // (the square's corners gathered to the rim)
+    const t = Math.min(1, d / 1.75);
+    dp.setXYZ(k, x, 0.09 + 0.06 * (1 - Math.cos(t * Math.PI * 0.5)), z);
+  }
+  const basin = sculpt(dish,
+    (p) => fbm(p.x * 9, 0, p.z * 9, 3) * 0.015,
+    0.3,
+    (p) => {
+      const c = grit.clone().multiplyScalar(0.88 + 0.24 * fbm(p.x * 30, 0, p.z * 30, 2));
+      c.lerp(pink, THREE.MathUtils.smoothstep(fbm(p.x * 2.5, 1, p.z * 2.5, 3), 0.1, 0.4) * 0.6);
+      return c.lerp(green, THREE.MathUtils.smoothstep(fbm(p.x * 3 + 5, 2, p.z * 3, 3), 0.18, 0.45) * 0.5);
+    });
+  const floor = rockMesh(basin, '#ffffff', 0.6, true);
+  floor.castShadow = false;
+  g.add(floor);
+  // The water: clear and still, so you see the floor through it and the sky in it.
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(1.64, 64).rotateX(-Math.PI / 2).translate(0, 0.19, 0),
+    new THREE.MeshStandardMaterial({ color: '#2a4d4c', transparent: true, opacity: 0.22, roughness: 0.02, metalness: 0.0, depthWrite: false }),
+  );
+  water.renderOrder = 2;
+  g.add(water);
+  // Anemones: a short soft column and a ring of curled tentacles.
+  const anemones = [];
+  const anemoneCols = [new THREE.Color('#7a2a34'), new THREE.Color('#5d8a52'), new THREE.Color('#b0645a')];
+  for (let i = 0; i < 6; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = 0.35 + rand() * 1.0;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    const y = 0.09 + 0.06 * (1 - Math.cos((d / 1.75) * Math.PI * 0.5));
+    const s = 0.7 + rand() * 0.6;
+    const col = anemoneCols[i % anemoneCols.length];
+    const parts = [];
+    const body = new THREE.CylinderGeometry(0.035 * s, 0.045 * s, 0.05 * s, 14, 1).translate(0, 0.025 * s, 0);
+    parts.push(body);
+    for (let k = 0; k < 22; k++) {
+      const ta = (k / 22) * Math.PI * 2;
+      const ring = k % 2 ? 0.026 : 0.018;
+      const tent = new THREE.ConeGeometry(0.0045 * s, 0.045 * s, 5, 1).translate(0, 0.0225 * s, 0);
+      tent.rotateZ(-(0.5 + (k % 2) * 0.35));
+      tent.rotateY(-ta);
+      tent.translate(Math.cos(ta) * ring * s, 0.05 * s, Math.sin(ta) * ring * s);
+      parts.push(tent);
+    }
+    const geo = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+    const n = geo.attributes.position.count;
+    const c = new Float32Array(n * 3);
+    for (let k = 0; k < n; k++) {
+      const shade = 0.75 + 0.45 * Math.min(1, geo.attributes.position.getY(k) / (0.09 * s));
+      c[k * 3] = col.r * shade; c[k * 3 + 1] = col.g * shade; c[k * 3 + 2] = col.b * shade;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    geo.translate(x, y, z);
+    anemones.push(geo);
+  }
+  g.add(new THREE.Mesh(mergeGeometries(anemones), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 })));
+  // Mussels in clumps at the foot of the rim, and barnacles crusting the stones above them.
+  const shells = [];
+  const mussel = new THREE.Color('#1d2130');
+  const barnacle = new THREE.Color('#c9c3b4');
+  const tinted = (geo, col, k) => {
+    const n = geo.attributes.position.count;
+    const c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { c[i * 3] = col.r * k; c[i * 3 + 1] = col.g * k; c[i * 3 + 2] = col.b * k; }
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    return geo;
+  };
+  for (let clump = 0; clump < 5; clump++) {
+    const a = rand() * Math.PI * 2;
+    for (let i = 0; i < 14; i++) {
+      const aa = a + (rand() - 0.5) * 0.35;
+      const r = 1.35 + rand() * 0.2;
+      const m = new THREE.SphereGeometry(1, 10, 6).scale(0.014, 0.011, 0.034).toNonIndexed();
+      m.rotateX((rand() - 0.5) * 1.2);
+      m.rotateY(rand() * 6);
+      m.translate(Math.cos(aa) * r, 0.15 + rand() * 0.06, Math.sin(aa) * r);
+      shells.push(tinted(m, mussel, 0.8 + rand() * 0.4));
+    }
+  }
+  for (let i = 0; i < 90; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = 1.42 + rand() * 0.3;
+    const b = new THREE.ConeGeometry(0.009 + rand() * 0.006, 0.01, 6, 1, true).toNonIndexed();
+    b.rotateX((rand() - 0.5) * 0.6);
+    b.translate(Math.cos(a) * r, 0.22 + rand() * 0.14, Math.sin(a) * r);
+    shells.push(tinted(b, barnacle, 0.8 + rand() * 0.3));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(shells), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 })));
+  // A starfish on the pool floor.
+  const star = starfish(31, 1, '#b8562e');
+  star.position.set(0.25, 0.095, -0.15);
+  star.scale.setScalar(1.1);
+  g.add(star);
+  g.traverse((o) => { if (o.isMesh && o !== water) { o.castShadow = o !== floor; o.receiveShadow = true; } });
+  return g;
+}
+
 /** The builders, by asset name. */
-export const ROCK_BUILDERS = { rockSpire, rockArch, stoneCircle, balancedStone, hoodoo, basaltOrgan, drownedStones, iceCrown, geode, whaleRibs, cinderCone };
+export const ROCK_BUILDERS = { rockPool, rockSpire, rockArch, stoneCircle, balancedStone, hoodoo, basaltOrgan, drownedStones, iceCrown, geode, whaleRibs, cinderCone };

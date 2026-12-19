@@ -439,7 +439,7 @@ if (CONFIG.debug.gui) {
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
 const selfTest = createSelfTest({ renderer, composer, scene, camera, sun: sky.sun, seaReflection, smallPlantsLayer: SMALL_PLANTS_LAYER, passes: [['ambient occlusion', aoPass], ['light shafts', CONFIG.render.godRays], ['bloom', bloomCfg], ['colour grade', grade]] }); // (light shafts and bloom: their settings, which the frame loop follows)
-window.TERRA = { startAudio, drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
+window.TERRA = { startAudio, tidePools, drawnHeightAt, scatterAudit, selfTest, shadowCache, timer, frameLoop, composer, godRays, bloom, grade, seaReflection, Frustum: THREE.Frustum, debugUpdateScatter: updateScatter, perf, rivers, CONFIG, scene, camera, renderer, player, live, adaptive, trails, landmarks, map, heightAt, atmosphere, hillShadows, title };
 
 // ── Frame loop ──────────────────────────────────────────────────────────────
 /** Where the baked shadows are centred: moved to you (and redrawn) only once you walk out of their margin. */
