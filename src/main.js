@@ -692,6 +692,10 @@ function frameLoop() {
     const low = 1 - THREE.MathUtils.smoothstep(sky.sunDir.y, 0.3, 0.85) * 0.75; // strongest when the sun is low
     shafts = inFront ? G.strength * low * (1 - THREE.MathUtils.smoothstep(offScreen, 0.85, 1.35)) * THREE.MathUtils.smoothstep(sky.sunDir.y, -0.06, 0.03) : 0;
   }
+  // Golden hour: the half hour either side of the sun touching the horizon.
+  const golden = sky.sunDir.y > -0.08 ? (1 - THREE.MathUtils.smoothstep(sky.sunDir.y, 0.12, 0.32)) * THREE.MathUtils.smoothstep(sky.sunDir.y, -0.08, 0.02) : 0;
+  finish.uniforms.uGolden.value = golden * (CONFIG.render.grade.golden ?? 0);
+  shafts *= 1 + 0.5 * golden; // (and its light shafts run a little stronger)
   godRays.aim(sunOnScreen.x * 0.5 + 0.5, sunOnScreen.y * 0.5 + 0.5, shafts, camera.aspect);
   motes.update(elapsed, camera.position, sky.state.motes, moteColor);
 

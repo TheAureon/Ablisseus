@@ -270,6 +270,8 @@ export class FinishPass extends OutputPass {
       uContrast: { value: G.contrast },
       uVignette: { value: G.vignette },
       uWarmth: { value: G.warmth },
+      uVibrance: { value: G.vibrance ?? 0 },
+      uGolden: { value: 0 }, // (0 by day and night, up to 1 while the sun is low; set each frame)
     });
     const swap = (text, from, to) => {
       if (!text.includes(from)) throw new Error('FinishPass: three.js output shader changed; update atmosphere.js');
@@ -286,7 +288,9 @@ export class FinishPass extends OutputPass {
       uniform float uSaturation;
       uniform float uContrast;
       uniform float uVignette;
-      uniform float uWarmth;`);
+      uniform float uWarmth;
+      uniform float uVibrance;
+      uniform float uGolden;`);
     f = swap(f, 'gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
       vec4 texel = texture2D( tDiffuse, vUv );
       vec3 c = texel.rgb;
@@ -295,6 +299,16 @@ export class FinishPass extends OutputPass {
       if ( uGrade > 0.5 ) {
         float luma = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
         c = mix( vec3( luma ), c, uSaturation );
+        // Vibrance: muted colours gain more than vivid ones (which stay put, so nothing goes garish).
+        float hi = max( c.r, max( c.g, c.b ) ), lo = min( c.r, min( c.g, c.b ) );
+        float chroma = ( hi - lo ) / max( hi, 1e-4 );
+        c = mix( vec3( luma ), c, 1.0 + uVibrance * ( 1.0 - chroma ) * ( 1.0 - chroma ) );
+        c = max( c, vec3( 0.0 ) );
+        // Golden hour: the low sun gilds the lit parts, while the shade takes the sky's cool blue.
+        if ( uGolden > 0.0 ) {
+          float lit = smoothstep( 0.05, 0.6, luma );
+          c *= mix( vec3( 1.0 ), mix( vec3( 0.95, 0.98, 1.06 ), vec3( 1.1, 1.0, 0.86 ), lit ), uGolden );
+        }
         c = max( vec3( 0.0 ), ( c - 0.18 ) * uContrast + 0.18 );          // contrast about mid-grey
         c *= mix( vec3( 1.0 ), vec3( 1.04, 1.0, 0.95 ), uWarmth );       // a touch of warmth in the light…
         c += vec3( -0.004, 0.0, 0.008 ) * uWarmth * ( 1.0 - smoothstep( 0.0, 0.3, luma ) );   // …and coolness in the shadows
