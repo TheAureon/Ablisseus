@@ -501,75 +501,189 @@ export function geode() {
   return g;
 }
 
-/** The Whale Bones: a great skeleton half sunk in the sand, ribs arching up (about 18 m long). */
+/**
+ * Sweeps an oval cross-section along a curve: a smooth bone. `radii(t)` gives [half-width,
+ * half-depth] at t (0..1). Ends are rounded off unless `snapped`, which leaves a jagged break.
+ */
+function boneSweep(points, radii, seed, { segments = 40, radial = 16, snapped = false, up = null } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+  const frames = curve.computeFrenetFrames(segments, false);
+  const pos = [];
+  const index = [];
+  const P = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), T = new THREE.Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    curve.getPointAt(t, P);
+    T.copy(frames.tangents[i]);
+    // (a steady sideways direction, so the oval doesn't spin along the bone)
+    N.copy(up ?? frames.normals[i]).addScaledVector(T, -T.dot(up ?? frames.normals[i])).normalize();
+    B.crossVectors(T, N);
+    let [rw, rd] = radii(t);
+    // Rounded ends (or, at a break, full width right to the end).
+    const round = (e) => Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, 1 - e / 0.035), 2)));
+    const endShape = round(t) * (snapped ? 1 : round(1 - t));
+    for (let k = 0; k < radial; k++) {
+      const a = (k / radial) * Math.PI * 2;
+      const bump = 1 + fbm(P.x * 3 + seed, P.y * 3 + a, P.z * 3, 2) * 0.12;
+      let jag = 0;
+      if (snapped && i === segments) jag = (fbm(a * 3 + seed, seed, 0, 2) * 0.5) * rw;
+      const x = Math.cos(a) * rw * endShape * bump;
+      const y = Math.sin(a) * rd * endShape * bump;
+      pos.push(P.x + N.x * x + B.x * y + T.x * jag, P.y + N.y * x + B.y * y + T.y * jag, P.z + N.z * x + B.z * y + T.z * jag);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    for (let k = 0; k < radial; k++) {
+      const a = i * radial + k, b = i * radial + ((k + 1) % radial);
+      index.push(a, a + radial, b, b, a + radial, b + radial);
+    }
+  }
+  if (snapped) { // close the break with a cap
+    const c = pos.length / 3;
+    const last = segments * radial;
+    curve.getPointAt(1, P);
+    pos.push(P.x, P.y, P.z);
+    for (let k = 0; k < radial; k++) index.push(last + k, last + ((k + 1) % radial), c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  // Make sure the surface faces outward (which way the frame turns decides the winding).
+  const mid = Math.floor(segments / 2);
+  curve.getPointAt(mid / segments, P);
+  const v0 = mid * radial;
+  const out = new THREE.Vector3(pos[v0 * 3] - P.x, pos[v0 * 3 + 1] - P.y, pos[v0 * 3 + 2] - P.z);
+  const n0 = new THREE.Vector3().fromBufferAttribute(geo.attributes.normal, v0);
+  if (out.dot(n0) < 0) {
+    for (let i = 0; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+  }
+  return geo;
+}
+
+/**
+ * A whale skeleton bleaching on the sand (about 22 m long): a sagging spine of real vertebrae
+ * (disc-shaped bodies with a tall spine and side wings), ribs curving down from the wing tips,
+ * some snapped or fallen, the tail vertebrae trailing off across the beach, a long flat baleen-
+ * whale skull half buried at the head, and the two great bowed jawbones lying beside it.
+ */
 export function whaleRibs() {
   const g = new THREE.Group();
   const parts = [];
-  const bone = new THREE.Color('#e9e1cc');
-  const stain = new THREE.Color('#b9a888');
+  const rand = seededRandom(13);
+  const bone = new THREE.Color('#e4dccb');
+  const stain = new THREE.Color('#a79878');
+  const green = new THREE.Color('#8f9472');
   const paint = (geo) => {
-    geo.deleteAttribute('uv');
-    const ng = geo.index ? geo.toNonIndexed() : geo;
-    const p = ng.attributes.position;
+    const p = geo.attributes.position;
     const cols = [];
     const c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
-      // Weathered: pale where the sun bleaches it, stained toward the sand.
-      c.copy(bone).lerp(stain, THREE.MathUtils.clamp(0.35 - p.getY(i) * 0.12 + fbm(p.getX(i) * 0.8, p.getY(i) * 0.8, p.getZ(i) * 0.8, 3) * 0.3, 0, 1));
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      // Sun-bleached on top; yellowed and stained low down where the sand and damp reach; a trace of algae at the foot.
+      const low = THREE.MathUtils.clamp(1 - y / 1.2, 0, 1);
+      c.copy(bone).lerp(stain, THREE.MathUtils.clamp(low * 0.55 + fbm(x * 0.9, y * 0.9, z * 0.9, 3) * 0.35, 0, 0.85));
+      c.lerp(green, Math.max(0, 1 - y / 0.35) * 0.35);
+      c.multiplyScalar(0.9 + fbm(x * 6, y * 6, z * 6, 2) * 0.14 + fbm(x * 25, y * 25, z * 25, 1) * 0.08);
       cols.push(c.r, c.g, c.b);
     }
-    ng.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    return ng;
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return geo;
   };
-  // Ribs: each a curved bone from the spine down into the sand on one side, flattened and tapering.
-  // Years on the beach have broken some, pushed others over, and the spine itself sags and sinks
-  // toward the tail: no two ribs alike.
-  const rand = seededRandom(13);
-  for (let i = 0; i < 11; i++) {
-    const z = (i - 5) * 1.45 + (rand() - 0.5) * 0.35;
-    const sink = Math.max(0, (5 - i) * 0.16) + (rand() - 0.5) * 0.15; // (the tail end deeper in the sand)
-    const spineY = 3.1 - sink;
-    const size = (3.8 - Math.abs(i - 4) * 0.33) * (0.88 + rand() * 0.24);
+  const X = new THREE.Vector3(1, 0, 0);
+  const Y = new THREE.Vector3(0, 1, 0);
+
+  // The spine: high at the shoulders, sagging and sinking toward the tail.
+  const spineY = (z) => 2.75 - Math.max(0, -z) * 0.13 - Math.max(0, z - 6) * 0.25;
+  /** One vertebra at z, `s` its size: the body, the tall spine above it, the wings to each side. */
+  const vertebra = (z, s, y, tip = 0, roll = 0) => {
+    const local = [];
+    const body = new THREE.CylinderGeometry(0.2 * s, 0.22 * s, 0.3 * s, 20, 1);
+    body.rotateX(Math.PI / 2);
+    body.deleteAttribute('uv');
+    local.push(body);
+    local.push(boneSweep([new THREE.Vector3(0, 0.2 * s, 0), new THREE.Vector3(0, 0.55 * s, -0.05 * s), new THREE.Vector3(0, 0.95 * s, -0.16 * s)],
+      (t) => [0.05 * s * (1 - t * 0.3), 0.17 * s * (1 - t * 0.45)], z, { segments: 10, radial: 10, up: X }));
     for (const side of [-1, 1]) {
-      if ((i > 8 && side > 0) || rand() < 0.1) continue; // (a few washed away)
-      const broken = rand() < 0.3 ? 0.45 + rand() * 0.35 : 1; // (snapped off part way down)
-      const lean = (rand() - 0.5) * 0.35 + side * rand() * 0.25; // (pushed over by the sand)
-      const twist = (rand() - 0.5) * 0.25;
+      local.push(boneSweep([new THREE.Vector3(side * 0.22 * s, 0, 0), new THREE.Vector3(side * 0.5 * s, -0.03 * s, 0), new THREE.Vector3(side * 0.78 * s, -0.08 * s, 0.02 * s)],
+        (t) => [0.15 * s * (1 - t * 0.4), 0.045 * s], z + side, { segments: 10, radial: 10, up: new THREE.Vector3(0, 0, 1) }));
+    }
+    const v = mergeGeometries(local);
+    v.rotateZ(roll);
+    v.rotateX(tip);
+    v.translate((rand() - 0.5) * 0.1, y, z);
+    parts.push(paint(v));
+  };
+
+  // Chest vertebrae with their ribs.
+  for (let i = 0; i < 11; i++) {
+    const z = (i - 5) * 1.4 + (rand() - 0.5) * 0.2;
+    const y = spineY(z);
+    const s = 1.15 - Math.abs(i - 6) * 0.035;
+    if (rand() < 0.92) vertebra(z, s, y, (rand() - 0.5) * 0.12, (rand() - 0.5) * 0.15);
+    const size = (3.7 - Math.abs(i - 5) * 0.3) * (0.9 + rand() * 0.2);
+    for (const side of [-1, 1]) {
+      if ((i < 2 && side > 0) || rand() < 0.1) continue; // (a few washed away)
+      const snapped = rand() < 0.28;
+      const broken = snapped ? 0.45 + rand() * 0.35 : 1;
+      const lean = (rand() - 0.5) * 0.3 + side * rand() * 0.2; // (pushed over by the sand)
+      const sweep = (rand() - 0.5) * 0.5;
       const pts = [];
       for (let k = 0; k <= 10; k++) {
         const t = (k / 10) * broken;
-        const a = t * Math.PI * 0.62;
-        const v = new THREE.Vector3(side * Math.sin(a) * size * 1.1, spineY - (1 - Math.cos(a)) * size * 1.15, z + t * t * 0.6 + t * twist * 2);
+        const a = t * Math.PI * 0.6;
+        const v = new THREE.Vector3(side * (0.85 * s + Math.sin(a) * size * 1.05), y - 0.08 - (1 - Math.cos(a)) * size * 1.2, z - t * t * 0.7 + t * sweep);
         v.applyAxisAngle(new THREE.Vector3(0, 0, 1), lean * t);
         pts.push(v);
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.TubeGeometry(curve, 16, (0.16 - Math.abs(i - 4) * 0.006) * (0.85 + rand() * 0.3), 7, false);
-      tube.scale(1, 1, 0.8);
-      parts.push(paint(tube));
-      if (broken < 1) { // the broken end lying in the sand below
-        const end = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pts[10].clone().setY(0.15), pts[10].clone().add(new THREE.Vector3(side * 0.8, 0, 0.6)).setY(0.12)]), 4, 0.11, 6, false);
-        parts.push(paint(end));
+      const thick = (0.13 - Math.abs(i - 5) * 0.005) * (0.9 + rand() * 0.2);
+      // (a rib: broad and flat near the spine, rounder and thinner toward the tip)
+      parts.push(paint(boneSweep(pts, (t) => [thick * (1.25 - t * 0.6), thick * (0.6 + t * 0.15)], i * 7 + side, { snapped, up: new THREE.Vector3(0, 0, 1) })));
+      if (snapped) { // the lost end lying on the sand below
+        const e = pts[10];
+        const lie = [new THREE.Vector3(e.x + side * 0.3, 0.08, e.z + 0.2), new THREE.Vector3(e.x + side * 1.2, 0.1, e.z + 0.9), new THREE.Vector3(e.x + side * 1.9, 0.06, e.z + 1.4)];
+        parts.push(paint(boneSweep(lie, (t) => [thick * 0.7 * (1 - t * 0.4), thick * 0.55], i * 11, { segments: 14, radial: 12, snapped: true, up: Y })));
       }
     }
-    // A vertebra on the spine above each pair (some lost).
-    if (rand() < 0.85) {
-      const v = boulder(0.75 * (0.85 + rand() * 0.3), 0.8, i, 0.6);
-      v.translate((rand() - 0.5) * 0.2, spineY + 0.05, z);
-      parts.push(paint(v.index ? v.toNonIndexed() : v));
-    }
   }
-  // The skull, half buried, and one jawbone lying on the sand.
-  const skull = boulder(3.6, 0.55, 21, 0.5);
-  skull.scale(1, 1, 1.6);
-  skull.translate(0, 1.6, 9.6);
-  parts.push(paint(skull.index ? skull.toNonIndexed() : skull));
-  const jaw = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(1.8, 0.25, 8), new THREE.Vector3(2.6, 0.35, 11), new THREE.Vector3(2.4, 0.25, 14)]), 12, 0.22, 6, false);
-  parts.push(paint(jaw));
-  const geo = mergeGeometries(parts);
-  geo.computeVertexNormals();
-  // (bone, not rock: its own colour, no rock photograph)
-  const bones = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  // The tail: smaller vertebrae, sinking and scattering across the sand.
+  let tz = -8.6;
+  for (let i = 0; i < 9; i++) {
+    const s = 0.95 - i * 0.07;
+    const y = Math.max(0.12 * s, spineY(tz) - i * 0.12);
+    const fallen = i > 2 ? (rand() < 0.5 ? -1 : 1) * (0.9 + rand() * 0.6) : (rand() - 0.5) * 0.3; // (the loose ones tipped over in the sand)
+    vertebra(tz + (rand() - 0.5) * 0.2, s, i > 2 ? 0.22 * s : y, (rand() - 0.5) * 0.5, fallen);
+    tz -= 0.6 * s + 0.15 + rand() * 0.35 * (i / 9);
+  }
+
+  // The skull: braincase at the back, then a long, flat, tapering rostrum; tipped and half buried.
+  const skullPts = [];
+  for (let k = 0; k <= 6; k++) skullPts.push(new THREE.Vector3(0, 0, k * 0.8));
+  const skull = boneSweep(skullPts, (t) => {
+    const w = 1.35 * (1 - t * 0.82) + 0.12;
+    const h = t < 0.25 ? 0.85 - t * 2.2 : 0.3 - t * 0.17;
+    return [w, Math.max(0.12, h)];
+  }, 41, { segments: 36, radial: 24, up: X });
+  skull.rotateX(-0.06);
+  skull.rotateY(0.12);
+  skull.translate(0.2, spineY(7.6) - 0.85, 7.6);
+  parts.push(paint(skull));
+  // The two jawbones: the longest bones of all, bowed outward, lying in the sand either side.
+  for (const side of [-1, 1]) {
+    const jaw = [];
+    for (let k = 0; k <= 6; k++) {
+      const t = k / 6;
+      jaw.push(new THREE.Vector3(side * (1.4 + Math.sin(t * Math.PI) * 0.9 + t * 0.3), 0.12 + Math.sin(t * Math.PI) * 0.08, 7.2 + t * 5.6));
+    }
+    jaw.forEach((v) => v.applyAxisAngle(Y, side * 0.08));
+    parts.push(paint(boneSweep(jaw, (t) => [0.2 * (1 - t * 0.45), 0.15 * (1 - t * 0.35)], 50 + side, { segments: 30, radial: 14, up: Y })));
+  }
+
+  const smooth = mergeGeometries(parts); // (each bone keeps its own smooth normals)
+  // (bone: dry and matte, its own colour and staining in the vertices)
+  const bones = new THREE.Mesh(smooth, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
   bones.castShadow = bones.receiveShadow = true;
   g.add(bones);
   return g;
