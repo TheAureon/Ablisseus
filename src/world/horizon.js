@@ -10,6 +10,13 @@ import { CONFIG } from '../config.js';
 import { seededRandom } from './noise.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 
+const hazeUniforms = [];
+function hazeUniform(base) {
+  const u = { value: base, base };
+  hazeUniforms.push(u);
+  return u;
+}
+
 export function createHorizon() {
   const H = CONFIG.horizon;
   const group = new THREE.Group();
@@ -98,7 +105,7 @@ export function createHorizon() {
         uSnowLine: { value: H.snowLine },
         uSeed: { value: layer * 13.7 },
         uDetail: { value: H.detail },
-        uBaseHaze: { value: range.haze },
+        uBaseHaze: hazeUniform(range.haze),
       },
       side: THREE.FrontSide,
       fog: false,
@@ -203,7 +210,8 @@ export function createHorizon() {
   });
 
   /** @param state the sky's blended keyframe  @param lightDir direction toward the sun or moon */
-  function update(state, lightDir) {
+  function update(state, lightDir, clear = 0) {
+    for (const u of hazeUniforms) u.value = u.base * (1 - 0.5 * clear); // (a sublime moment clears the far air too)
     uniforms.uHorizon.value.copy(state.skyHorizon);
     uniforms.uLight.value.copy(state.lightColor).multiplyScalar(Math.min(state.lightIntensity, 3) * 0.33);
     uniforms.uAmbient.value.copy(state.ambientSky).multiplyScalar(state.ambientIntensity * 0.45);

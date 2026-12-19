@@ -710,7 +710,7 @@ function frameLoop() {
   sky.update(live.time, camera.position, live.fog * biomeFog * titleFog * (1 - CONFIG.moments.fogClear * sublime), { time: elapsed, aurora, dt, shadowFocus: focus });
   if (CONFIG.render.shadows && updateShadowCasters(focus, sky.lightDir, CONFIG.render.shadowDistance * (CONFIG.render.shadowCache ? 1 + SHADOW_MARGIN : 1))) (shadowCache.dirty = true), shadowCache.why.trees++;
   updateShadowCache();
-  horizon.update(sky.state, sky.lightDir);
+  horizon.update(sky.state, sky.lightDir, sublime * CONFIG.moments.fogClear);
 
   // Tell every shader what the light is doing.
   atmosphere.uTime.value = elapsed;

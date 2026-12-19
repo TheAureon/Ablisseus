@@ -517,12 +517,12 @@ export const CONFIG = {
     keyframes: [
       { t: 0.00, skyTop: '#04050d', skyHorizon: '#141c3a', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0028, stars: 1.0, motes: 1.0, exposure: 1.35},
       { t: 0.21, skyTop: '#0a0d24', skyHorizon: '#2a2c55', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 0.9, exposure: 1.35},
-      { t: 0.25, skyTop: '#2a3a78', skyHorizon: '#e58d6e', lightColor: '#ff9e6b', lightIntensity: 0.0,  ambientSky: '#6f6a9a', ambientGround: '#2a2230', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.4, exposure: 1.15},
+      { t: 0.25, skyTop: '#2a3a78', skyHorizon: '#e58d6e', lightColor: '#ff9e6b', lightIntensity: 0.0,  ambientSky: '#6a76a6', ambientGround: '#2a2a32', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.4, exposure: 1.15},
       { t: 0.30, skyTop: '#3d6cb8', skyHorizon: '#ffc79a', lightColor: '#ffc592', lightIntensity: 2.6,  ambientSky: '#9bb3d9', ambientGround: '#4a4034', ambientIntensity: 0.62,  fogDensity: 0.0036, stars: 0.0, motes: 0.25, exposure: 0.95 },
       { t: 0.40, skyTop: '#3a82d4', skyHorizon: '#c4e2f2', lightColor: '#fff3dd', lightIntensity: 4.4,  ambientSky: '#b5d3f0', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
       { t: 0.60, skyTop: '#3a7fcf', skyHorizon: '#cfe3ea', lightColor: '#fff0d2', lightIntensity: 4.4,  ambientSky: '#b5d0ea', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
       { t: 0.70, skyTop: '#3f66b0', skyHorizon: '#ffcf9c', lightColor: '#ffbf85', lightIntensity: 3.2,  ambientSky: '#a7b4d6', ambientGround: '#4f4234', ambientIntensity: 0.6,  fogDensity: 0.0030, stars: 0.0, motes: 0.3, exposure: 0.92 },
-      { t: 0.75, skyTop: '#2b2f6e', skyHorizon: '#f07a52', lightColor: '#ff8a55', lightIntensity: 0.0,  ambientSky: '#77669a', ambientGround: '#2c2030', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.6, exposure: 1.15},
+      { t: 0.75, skyTop: '#2b2f6e', skyHorizon: '#f07a52', lightColor: '#ff8a55', lightIntensity: 0.0,  ambientSky: '#6e76a4', ambientGround: '#2e2a30', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.6, exposure: 1.15},
       { t: 0.80, skyTop: '#0c0f2c', skyHorizon: '#3a2f5c', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 1.0, exposure: 1.35},
       { t: 1.00, skyTop: '#04050d', skyHorizon: '#141c3a', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0028, stars: 1.0, motes: 1.0, exposure: 1.35},
     ],
@@ -542,7 +542,7 @@ export const CONFIG = {
     enabled: true,
     seconds: 16, // how long one lasts, swell to fade
     summitHeight: 45, // a summit must be at least this high above the sea (m)
-    fogClear: 0.6, // how much of the mist parts (0 … 1)
+    fogClear: 0.75, // how much of the mist parts (0 … 1); the far ranges clear by half as much
     light: 1, // how strongly the light shifts (0 = not at all)
     cooldownSeconds: 300, // before the same place does it again
   },
