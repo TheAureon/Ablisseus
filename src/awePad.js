@@ -104,6 +104,7 @@ export function createAwePad(ctx, destination) {
   glint.connect(glintDepth).connect(shimmerGain.gain);
   glint.start();
   shimmer.connect(shimmerGain).connect(reverb);
+  let opened = 0;
   shimmer.start();
 
   let chord = -1;
@@ -111,6 +112,13 @@ export function createAwePad(ctx, destination) {
   let level = 0;
   const pad = {
     /** Move the swell toward `target` (0..1) at `volume`; call often (every frame) with the audio clock. */
+    /** opening: 0 … 1 during a sublime moment, when the high shimmer rings out clearly. */
+    open(opening, now) {
+      if (Math.abs(opening - opened) < 0.01) return;
+      opened = opening;
+      shimmerGain.gain.setTargetAtTime(0.014 * opening, now, 1.5);
+      glintDepth.gain.setTargetAtTime(0.006 + 0.008 * opening, now, 1.5);
+    },
     set(target, now, volume = 1) {
       if (Math.abs(target - level) > 0.004 || now >= nextChange) {
         out.gain.setTargetAtTime(target * volume, now, target > level ? 3.5 : 5); // (swells in slowly, ebbs away slower)

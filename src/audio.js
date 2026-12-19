@@ -203,8 +203,9 @@ export function updateSoundscape(dt, env) {
   // (dawn and dusk choruses: birds sing most just after sunrise and before sunset)
   const day = 1 - env.night;
   const awe = env.awe ?? 0;
-  layers.awe.set(awe, now, c.aweVolume);
-  set(layers.wind, c.windVolume * env.wind * (1 - 0.5 * awe)); // (the wind eases as the awe swells)
+  layers.awe.set(Math.max(awe, env.moment ?? 0), now, c.aweVolume);
+  layers.awe.open(env.moment ?? 0, now);
+  set(layers.wind, c.windVolume * env.wind * (1 - 0.5 * Math.max(awe, env.moment ?? 0))); // (the wind eases as the awe swells)
   set(layers.leaves, c.leavesVolume * env.leaves * 3);
   set(layers.birds, c.birdVolume * env.birds * day);
   set(layers.crickets, c.cricketVolume * env.crickets * env.night);

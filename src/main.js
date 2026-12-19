@@ -614,6 +614,38 @@ function announceLandmark(position) {
   if (near || !currentLandmark || Math.hypot(currentLandmark.x - position.x, currentLandmark.z - position.z) > 90) currentLandmark = near ?? null;
 }
 
+// Sublime moments: on arriving at a landmark, or on a summit, the world draws a breath.
+const moment = { t: -1, value: 0, last: new Map(), lastAny: -1e9, wasLandmark: null };
+window.TERRA.moment = moment; // (for testing)
+function startMoment(key, now) {
+  const M = CONFIG.moments;
+  if (!M.enabled || moment.t >= 0 || now - moment.lastAny < 60) return;
+  if (now - (moment.last.get(key) ?? -1e9) < M.cooldownSeconds) return;
+  moment.last.set(key, now);
+  moment.lastAny = now;
+  moment.t = 0;
+}
+/** A summit: high, on foot, and nothing within 25 m stands higher. */
+function onSummit(position) {
+  const ground = heightAt(position.x, position.z);
+  if (ground - CONFIG.water.level < CONFIG.moments.summitHeight || player.state.flying) return null;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    if (heightAt(position.x + Math.cos(a) * 25, position.z + Math.sin(a) * 25) > ground + 1.5) return null;
+  }
+  return `summit ${Math.round(position.x / 60)},${Math.round(position.z / 60)}`;
+}
+function updateMoment(dt, now) {
+  if (currentLandmark && currentLandmark !== moment.wasLandmark) startMoment(currentLandmark.label, now);
+  moment.wasLandmark = currentLandmark;
+  if (moment.t < 0) return (moment.value = 0);
+  moment.t += dt;
+  const S = CONFIG.moments.seconds;
+  moment.value = THREE.MathUtils.smoothstep(moment.t, 0, S * 0.22) * (1 - THREE.MathUtils.smoothstep(moment.t, S * 0.55, S));
+  if (moment.t > S) moment.t = -1;
+  return moment.value;
+}
+
 // Surroundings that are a little costly to work out are refreshed a few times a second.
 const surroundings = { water: 0, timer: 0 };
 const frameWeights = new Float32Array(BIOME_NAMES.length); // this frame's biome mix, kept separate from the shared scratch array
@@ -640,6 +672,7 @@ function frameLoop() {
   moteColor.lerp(blendColor(weights, 'motes', moteTarget, CONFIG.motes.color), Math.min(1, dt * 0.8));
   announceBiome(dominant(weights), weights);
   announceLandmark(player.position);
+  const sublime = updateMoment(dt, elapsed);
 
   // Height above the sea: the air clears as you climb, and the view opens.
   const altitude = Math.max(0, camera.position.y - CONFIG.player.eyeHeight - CONFIG.water.level);
@@ -657,6 +690,8 @@ function frameLoop() {
     surroundings.sea = waterNearness(player.position.x, player.position.z);
     surroundings.river = 1 - Math.min(1, distanceToRiver(player.position.x, player.position.z) / 35);
     surroundings.water = Math.max(surroundings.sea, 0.8 * surroundings.river);
+    const summit = onSummit(player.position);
+    if (summit) startMoment(summit, elapsed);
   }
   updateSoundscape(dt, {
     wind: blend(weights, 'wind', 1) + THREE.MathUtils.smoothstep(altitude, 25, 80) * CONFIG.audio.altitudeWind,
@@ -668,10 +703,11 @@ function frameLoop() {
     river: surroundings.river ?? 0,
     awe: Math.max(THREE.MathUtils.smoothstep(altitude, 22, 70), currentLandmark ? 0.8 : 0),
     fire: 1 - THREE.MathUtils.smoothstep(fireDistance, 2, 28),
+    moment: sublime,
   });
 
   const focus = shadowFocus();
-  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog, { time: elapsed, aurora, dt, shadowFocus: focus });
+  sky.update(live.time, camera.position, live.fog * biomeFog * titleFog * (1 - CONFIG.moments.fogClear * sublime), { time: elapsed, aurora, dt, shadowFocus: focus });
   if (CONFIG.render.shadows && updateShadowCasters(focus, sky.lightDir, CONFIG.render.shadowDistance * (CONFIG.render.shadowCache ? 1 + SHADOW_MARGIN : 1))) (shadowCache.dirty = true), shadowCache.why.trees++;
   updateShadowCache();
   horizon.update(sky.state, sky.lightDir);
@@ -700,7 +736,10 @@ function frameLoop() {
   }
   // Golden hour: the half hour either side of the sun touching the horizon.
   const golden = sky.sunDir.y > -0.08 ? (1 - THREE.MathUtils.smoothstep(sky.sunDir.y, 0.12, 0.32)) * THREE.MathUtils.smoothstep(sky.sunDir.y, -0.08, 0.02) : 0;
-  finish.uniforms.uGolden.value = golden * (CONFIG.render.grade.golden ?? 0);
+  const shift = sublime * CONFIG.moments.light; // (a sublime moment: the light warms, deepens and lifts)
+  finish.uniforms.uGolden.value = Math.max(golden, 0.45 * shift) * (CONFIG.render.grade.golden ?? 0);
+  finish.uniforms.uVibrance.value = (CONFIG.render.grade.vibrance ?? 0) + 0.25 * shift;
+  shafts *= 1 + 0.8 * shift;
   shafts *= 1 + 0.5 * golden; // (and its light shafts run a little stronger)
   godRays.aim(sunOnScreen.x * 0.5 + 0.5, sunOnScreen.y * 0.5 + 0.5, shafts, camera.aspect);
   // Fireflies: from dusk on the specks turn into slow, blinking yellow-green lights.
@@ -725,7 +764,7 @@ function frameLoop() {
   water.userData.uniforms.uWaveHeight.value = CONFIG.water.waves.height;
   terrainUniforms.uSeaLevel.value = seaLevel;
 
-  renderer.toneMappingExposure = sky.state.exposure;
+  renderer.toneMappingExposure = sky.state.exposure * (1 + 0.1 * sublime * CONFIG.moments.light);
   const fov = CONFIG.render.fov + player.fovOffset;
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov = fov;

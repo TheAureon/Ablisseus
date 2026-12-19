@@ -536,6 +536,17 @@ export const CONFIG = {
     planet: { enabled: true, direction: [-0.55, 0.3, -0.78], sizeDegrees: 11, colorA: '#c9b79c', colorB: '#8fa3c7' },
   },
 
+  // Sublime moments: arriving at a landmark or standing on a summit, the mist parts, the light
+  // warms and lifts, and the sound opens out, for a few seconds. Each place does it once in a while.
+  moments: {
+    enabled: true,
+    seconds: 16, // how long one lasts, swell to fade
+    summitHeight: 45, // a summit must be at least this high above the sea (m)
+    fogClear: 0.6, // how much of the mist parts (0 … 1)
+    light: 1, // how strongly the light shifts (0 = not at all)
+    cooldownSeconds: 300, // before the same place does it again
+  },
+
   petals: 1, // how many cherry petals drift through the air in Blossom Hollow (0 = none)
 
   // Drifting specks of light — pollen by day, fireflies by night.
