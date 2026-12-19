@@ -582,8 +582,9 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
     // Finishing touches applied to the whole picture (1 = unchanged for saturation/contrast, 0 = off for the rest).
     // vibrance: lifts muted colours (grass, water, blossom) more than ones already vivid, so it
     // reads richer without looking painted. golden: how much the low sun warms the light and cools
-    // the shade at sunrise and sunset (0 = none).
-    grade: { enabled: true, saturation: 1.0, vibrance: 0.3, contrast: 1.05, vignette: 0.16, warmth: 0.4, golden: 1 },
+    // the shade at sunrise and sunset (0 = none). shadowLift: brightens only the very darkest
+    // shade a touch, keeping its own colour (0 = none).
+    grade: { enabled: true, saturation: 1.0, vibrance: 0.3, shadowLift: 0.15, contrast: 1.05, vignette: 0.16, warmth: 0.4, golden: 1 },
     // Shafts of light from the sun, cut by whatever stands in front of it. Strongest when the sun is low.
     godRays: { enabled: true, strength: 0.55, samples: 44 },
     bloom: { enabled: true, strength: 0.35, radius: 0.7, threshold: 0.9 },

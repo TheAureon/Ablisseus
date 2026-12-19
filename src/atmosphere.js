@@ -271,6 +271,7 @@ export class FinishPass extends OutputPass {
       uVignette: { value: G.vignette },
       uWarmth: { value: G.warmth },
       uVibrance: { value: G.vibrance ?? 0 },
+      uShadowLift: { value: G.shadowLift ?? 0 },
       uGolden: { value: 0 }, // (0 by day and night, up to 1 while the sun is low; set each frame)
     });
     const swap = (text, from, to) => {
@@ -290,6 +291,7 @@ export class FinishPass extends OutputPass {
       uniform float uVignette;
       uniform float uWarmth;
       uniform float uVibrance;
+      uniform float uShadowLift;
       uniform float uGolden;`);
     f = swap(f, 'gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */ `
       vec4 texel = texture2D( tDiffuse, vUv );
@@ -304,6 +306,8 @@ export class FinishPass extends OutputPass {
         float chroma = ( hi - lo ) / max( hi, 1e-4 );
         c = mix( vec3( luma ), c, 1.0 + uVibrance * ( 1.0 - chroma ) * ( 1.0 - chroma ) );
         c = max( c, vec3( 0.0 ) );
+        // A slight lift in the deepest shade, scaling its own colour (so dark pines stay green).
+        c *= 1.0 + uShadowLift * ( 1.0 - smoothstep( 0.0, 0.1, luma ) );
         // Golden hour: the low sun gilds the lit parts, while the shade takes the sky's cool blue.
         if ( uGolden > 0.0 ) {
           float lit = smoothstep( 0.05, 0.6, luma );
