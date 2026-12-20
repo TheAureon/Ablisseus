@@ -1133,7 +1133,11 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         // (not inside a river channel: the river's own water is there)
         seaShown = 1.0 - texture2D(uRiverMask, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r * inside;
         diffuseColor.a *= seaShown;
-        float foam = clamp(edge * 0.75 + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
+        // The wash: a soft, wide sheet of thinning foam where each wave runs up the sand and
+        // draws back, breathing in and out (under the broken lace right at the edge).
+        float lap = sin(uTime * 1.3 + depth * 9.0 + lace * 6.0) * 0.5 + 0.5;
+        float wash = (1.0 - smoothstep(0.0, 0.22 + lap * 0.22, depth + (lace - 0.5) * 0.14)) * (0.55 + 0.45 * lace);
+        float foam = clamp(max(edge * 0.75, wash * 0.5) + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
         diffuseColor.a = max(diffuseColor.a, foam * 0.8);`,
@@ -1164,13 +1168,13 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         '#include <opaque_fragment>',
         `// Fresnel (Schlick): water mirrors little looking straight down, nearly everything at a glancing angle.
         float cosV = max(dot(normal, normalize(vViewPosition)), 0.0);
-        float glance = (0.02 + 0.98 * pow(1.0 - cosV, 5.0)) * uReflection * (1.0 - waterFoam);
+        float glance = (0.04 + 0.96 * pow(1.0 - cosV, 5.0)) * uReflection * (1.0 - waterFoam);
         // What it mirrors: the world above (the mirrored view, shifted by the ripples), or the sky's colour.
         vec3 mirrored = uSkyColor;
         if (uReflectOn > 0.5 && abs(uReflectLevel - vWater.y) < 1.5) { // (not while it mirrors a river's surface)
           vec3 nW = (vec4(normal, 0.0) * viewMatrix).xyz; // (view → world)
           vec4 ruv = vReflect;
-          ruv.xy += nW.xz * 0.6 * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6);
+          ruv.xy += nW.xz * 0.28 * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6); // (gently rippled, so the land stays recognisable)
           mirrored = texture2DProj(uReflectMap, ruv).rgb;
         }
         // Light scattered inside the water: a blue-green glow in thin wave crests, toward the sun.

@@ -189,7 +189,7 @@ export const CONFIG = {
     opacity: 0.86,
     skyTint: 0.2, // how much the water picks up the horizon colour
     foam: 1, // 0 = no foam … 1 = full
-    reflection: 0.7, // how strongly the surface mirrors the sky at a glancing angle
+    reflection: 0.85, // how strongly the surface mirrors the sky at a glancing angle
     caustics: 0.5, // dancing light on the bottom in the shallows (0 = off)
     glitter: 1, // sparkles of sun on the ripples (0 = off)
     // The world mirrored in the sea (drawn a second time each frame; scale = its resolution share).
