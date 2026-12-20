@@ -192,6 +192,7 @@ export const CONFIG = {
     reflection: 0.85, // how strongly the surface mirrors the sky at a glancing angle
     caustics: 0.5, // dancing light on the bottom in the shallows (0 = off)
     glitter: 1, // sparkles of sun on the ripples (0 = off)
+    calmLakes: 1, // lakes and sheltered bays lie calm and mirror-like (0 = as rough as the open sea)
     // The world mirrored in the sea (drawn a second time each frame; scale = its resolution share).
     reflections: { enabled: true, scale: 0.5 },
     waves: {

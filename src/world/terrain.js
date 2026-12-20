@@ -972,6 +972,60 @@ export function swellAt(x, z, time) {
  * Its `userData.uniforms` are updated from main.js every frame.
  */
 /** @param riverMask optional texture (from river.js): where rivers run, the sea's surface is not drawn */
+/**
+ * How sheltered the water is at each spot (0 = open sea … 1 = a small lake), from how far the wind
+ * can blow across open water toward it (its "fetch"): wind raises real waves only over a long run of
+ * water, so ponds and lakes lie glassy while the open sea keeps rolling.
+ */
+function createShelterTexture() {
+  const res = 160;
+  const size = CONFIG.terrain.size;
+  const level = CONFIG.water.level;
+  const half = size / 2;
+  drawnHeightAt(0, 0); // (builds the height grid the quick lookups below use)
+  const dirs = 16, step = 12, reach = 360;
+  const raw = new Float32Array(res * res);
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i < res; i++) {
+      const x = ((i + 0.5) / res - 0.5) * size;
+      const z = ((j + 0.5) / res - 0.5) * size;
+      let total = 0;
+      for (let d = 0; d < dirs; d++) {
+        const a = (d / dirs) * Math.PI * 2;
+        const cx = Math.cos(a), cz = Math.sin(a);
+        let fetch = reach;
+        for (let r = step; r < reach; r += step) {
+          const px = x + cx * r, pz = z + cz * r;
+          if (px < -half || pz < -half || px > half || pz > half) break; // (out to the open ocean)
+          if (approxHeightAt(px, pz) > level + 0.3) { fetch = r; break; }
+        }
+        total += fetch;
+      }
+      const mean = total / dirs;
+      const t = Math.min(1, Math.max(0, (mean - 70) / (250 - 70)));
+      raw[j * res + i] = 1 - t * t * (3 - 2 * t);
+    }
+  }
+  // (softened once, so the calm fades in and out over a few dozen metres)
+  const data = new Uint8Array(res * res);
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i < res; i++) {
+      let sum = 0, n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= res || jj >= res) continue;
+        sum += raw[jj * res + ii]; n++;
+      }
+      data[j * res + i] = Math.round((sum / n) * 255);
+    }
+  }
+  const texture = new THREE.DataTexture(data, res, res, THREE.RedFormat);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createWater(heightTexture, riverMask = null, reflection = null) {
   const w = CONFIG.water;
 
@@ -1004,6 +1058,8 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
     uReflection: { value: w.reflection },
     uGlitter: { value: w.glitter },
     uRiverMask: { value: riverMask ?? new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) },
+    uShelter: { value: createShelterTexture() },
+    uCalm: { value: w.calmLakes ?? 1 },
   };
   uniforms.uRiverMask.value.needsUpdate = true;
   // Mirror image of the world above (seaReflection.js); without it, the sea reflects only the sky's colour.
@@ -1026,14 +1082,15 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
     applyAtmosphere(shader);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${waveFunction}\nuniform float uWaveHeight;\nuniform mat4 uReflectMatrix;\nvarying vec3 vWater;\nvarying vec4 vReflect;`)
+      .replace('#include <common>', `#include <common>\n${waveFunction}\nuniform float uWaveHeight;\nuniform mat4 uReflectMatrix;\nuniform sampler2D uShelter;\nuniform float uCalm;\nuniform float uTerrainSize;\nvarying vec3 vWater;\nvarying vec4 vReflect;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec3 waterWorld = (modelMatrix * vec4(position, 1.0)).xyz;
         // Only the nearby sea is fine enough to move; further out it stays level.
         float near = 1.0 - smoothstep(140.0, 420.0, distance(waterWorld.xz, cameraPosition.xz));
-        transformed.y += swell(waterWorld.xz) * uWaveHeight * near;
+        float vCalm = texture2D(uShelter, waterWorld.xz / uTerrainSize + 0.5).r * uCalm;
+        transformed.y += swell(waterWorld.xz) * uWaveHeight * near * (1.0 - 0.9 * vCalm);
         vWater = vec3(waterWorld.x, waterWorld.y + transformed.y, waterWorld.z);
         vReflect = uReflectMatrix * vec4(waterWorld.x, waterWorld.y + transformed.y, waterWorld.z, 1.0);`,
       );
@@ -1055,6 +1112,9 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         uniform float uReflection;
         uniform float uGlitter;
         uniform sampler2D uRiverMask;
+        uniform sampler2D uShelter;
+        uniform float uCalm;
+        float waterCalm = 0.0;
         uniform sampler2D uReflectMap;
         uniform float uReflectOn;
         uniform float uReflectLevel;
@@ -1109,6 +1169,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         vec2 groundUv = vWater.xz / uTerrainSize + 0.5;
         vec2 shoreUv = (vWater.xz + warp) / uTerrainSize + 0.5;
         float inside = step(0.0, groundUv.x) * step(groundUv.x, 1.0) * step(0.0, groundUv.y) * step(groundUv.y, 1.0);
+        waterCalm = texture2D(uShelter, groundUv).r * inside * uCalm; // (lakes and sheltered water lie glassy)
         // (texel centres sit on the terrain's vertices)
         float ground = mix(uSeabed, smoothGround(shoreUv), inside);
         float depth = vWater.y - ground;
@@ -1129,13 +1190,13 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float lace = wNoise(vWater.xz * 1.6 + uTime * 0.25) * 0.6 + wNoise(vWater.xz * 4.3 - uTime * 0.4) * 0.4;
         float edge = (1.0 - smoothstep(0.0, 0.02 + lace * 0.07, depth)) * smoothstep(0.18, 0.5, lace); // (broken, not a solid line)
         float sets = sin(depth * 6.5 + uTime * 1.3 + wNoise(vWater.xz * 0.12) * 6.0);
-        float rollers = smoothstep(0.82, 1.0, sets) * smoothstep(0.03, 0.18, depth) * (1.0 - smoothstep(0.5, 1.5, depth)) * smoothstep(0.35, 0.7, lace);
+        float rollers = (1.0 - waterCalm) * smoothstep(0.82, 1.0, sets) * smoothstep(0.03, 0.18, depth) * (1.0 - smoothstep(0.5, 1.5, depth)) * smoothstep(0.35, 0.7, lace);
         // (not inside a river channel: the river's own water is there)
         seaShown = 1.0 - texture2D(uRiverMask, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r * inside;
         diffuseColor.a *= seaShown;
         // The wash: a soft, wide sheet of thinning foam where each wave runs up the sand and
         // draws back, breathing in and out (under the broken lace right at the edge).
-        float lap = sin(uTime * 1.3 + depth * 9.0 + lace * 6.0) * 0.5 + 0.5;
+        float lap = (sin(uTime * 1.3 + depth * 9.0 + lace * 6.0) * 0.5 + 0.5) * (1.0 - 0.6 * waterCalm);
         float wash = (1.0 - smoothstep(0.0, 0.22 + lap * 0.22, depth + (lace - 0.5) * 0.14)) * (0.55 + 0.45 * lace);
         float foam = clamp(max(edge * 0.75, wash * 0.5) + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
@@ -1147,7 +1208,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         `#include <normal_fragment_begin>
         // Light the surface as if it were rippled, fading the detail out with distance.
         float waterDist = distance(vWater.xz, cameraPosition.xz);
-        float rippleFade = uRipple * (1.0 - smoothstep(300.0, 1400.0, waterDist));
+        float rippleFade = uRipple * (1.0 - smoothstep(300.0, 1400.0, waterDist)) * (1.0 - 0.85 * waterCalm);
         vec3 layerFade = vec3(1.0 - smoothstep(70.0, 200.0, waterDist), 1.0 - smoothstep(18.0, 60.0, waterDist), 0.35 + 0.65 * smoothstep(20.0, 120.0, waterDist));
         float eps = mix(0.4, 3.0, smoothstep(30.0, 300.0, waterDist)); // (the slope measured over a wider step far away)
         float s0 = surface(vWater.xz, layerFade);
@@ -1168,13 +1229,14 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         '#include <opaque_fragment>',
         `// Fresnel (Schlick): water mirrors little looking straight down, nearly everything at a glancing angle.
         float cosV = max(dot(normal, normalize(vViewPosition)), 0.0);
-        float glance = (0.04 + 0.96 * pow(1.0 - cosV, 5.0)) * uReflection * (1.0 - waterFoam);
+        // (still water mirrors more: no ripples tilting the light away; a calm lake shows the far bank)
+        float glance = (mix(0.04, 0.14, waterCalm) + 0.96 * pow(1.0 - cosV, 5.0)) * uReflection * mix(1.0, 1.7, waterCalm) * (1.0 - waterFoam);
         // What it mirrors: the world above (the mirrored view, shifted by the ripples), or the sky's colour.
         vec3 mirrored = uSkyColor;
         if (uReflectOn > 0.5 && abs(uReflectLevel - vWater.y) < 1.5) { // (not while it mirrors a river's surface)
           vec3 nW = (vec4(normal, 0.0) * viewMatrix).xyz; // (view → world)
           vec4 ruv = vReflect;
-          ruv.xy += nW.xz * 0.28 * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6); // (gently rippled, so the land stays recognisable)
+          ruv.xy += nW.xz * 0.28 * (1.0 - 0.75 * waterCalm) * ruv.w * (1.0 - smoothstep(30.0, 600.0, length(vViewPosition)) * 0.6); // (gently rippled, so the land stays recognisable)
           mirrored = texture2DProj(uReflectMap, ruv).rgb;
         }
         // Light scattered inside the water: a blue-green glow in thin wave crests, toward the sun.
@@ -1188,7 +1250,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float mirror = pow(max(dot(reflect(-normalize(vViewPosition), normal), sunView), 0.0), 18.0) * seaShown;
         float glintScale = 1.0 / (1.0 + distance(vWater.xz, cameraPosition.xz) / 30.0); // (bigger glints far off: no speckle)
         float spark = smoothstep(0.86, 0.97, wNoise(vWater.xz * 7.0 * glintScale + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + wNoise(vWater.xz * 19.0 * glintScale - uTime * 2.3) * 0.4);
-        outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - waterFoam) * atmoCloudLight();
+        outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - 0.7 * waterCalm) * (1.0 - waterFoam) * atmoCloudLight();
         #include <opaque_fragment>`,
       );
   };
