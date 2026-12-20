@@ -1,11 +1,17 @@
 // First-person walker. Keyboard + mouse on desktop, drag controls on touch
-// (left half of the screen = walk, right half = look).
+// (left half of the screen = walk, right half = look; push the stick all the
+// way out to hurry). On-screen buttons (touchControls.js) press the touch
+// "keys" below.
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { heightAt, spawnPoint, terrainUniforms, swellAt } from './world/terrain.js';
 import { atmosphere } from './atmosphere.js';
 import { walkHeightAt, riverWaterAt, riverAt, tunnelBlocks, RIVER_SWELL } from './world/river.js';
+
+/** How far (in CSS pixels) a finger drags the walking stick for full speed; past STICK_SPRINT times that, you hurry. */
+export const STICK_RADIUS = 60;
+const STICK_SPRINT = 1.5;
 
 /** Where your feet rest: the ground, a bridge deck, or the hill over a tunnel (judged from where your feet were). */
 let feet = Infinity;
@@ -16,12 +22,12 @@ const KEYS = {
   back: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
-  sprint: ['ShiftLeft', 'ShiftRight'],
-  jump: ['Space'],
+  sprint: ['ShiftLeft', 'ShiftRight', 'TouchSprint'],
+  jump: ['Space', 'TouchJump'],
   // Spectator flying
   fly: ['KeyF'],
-  up: ['Space', 'KeyE'],
-  down: ['KeyQ'],
+  up: ['Space', 'KeyE', 'TouchJump'],
+  down: ['KeyQ', 'TouchDown'],
 };
 
 export function createPlayer(camera, canvas) {
@@ -82,7 +88,10 @@ export function createPlayer(camera, canvas) {
     const t = touches.get(e.pointerId);
     if (!t) return;
     if (t.move) {
-      touchMove.set(e.clientX - t.startX, e.clientY - t.startY).divideScalar(60).clampLength(0, 1);
+      touchMove.set(e.clientX - t.startX, e.clientY - t.startY).divideScalar(STICK_RADIUS);
+      if (touchMove.length() > STICK_SPRINT) down.add('TouchSprint');
+      else if (touchMove.length() < STICK_SPRINT * 0.85) down.delete('TouchSprint');
+      touchMove.clampLength(0, 1);
     } else {
       look((e.clientX - t.x) * 2.5, (e.clientY - t.y) * 2.5);
     }
@@ -91,7 +100,10 @@ export function createPlayer(camera, canvas) {
   });
   const endTouch = (e) => {
     const t = touches.get(e.pointerId);
-    if (t?.move) touchMove.set(0, 0);
+    if (t?.move) {
+      touchMove.set(0, 0);
+      down.delete('TouchSprint');
+    }
     // A quick tap on the look side of the screen is a jump.
     else if (t && performance.now() - t.time < 250 && Math.hypot(e.clientX - t.startX, e.clientY - t.startY) < 12) {
       jumpBuffer = 0.15;
@@ -414,6 +426,15 @@ export function createPlayer(camera, canvas) {
       return flying;
     },
     setFlying,
+    /** An on-screen button held (true) or let go (false): 'TouchJump' (jump, or rise when flying) or 'TouchDown' (sink when flying). */
+    touchKey(code, on) {
+      if (!on) return void down.delete(code);
+      down.add(code);
+      if (code === 'TouchJump' && !flying) {
+        jumpBuffer = 0.15;
+        touchJump = true;
+      }
+    },
     setEnabled: (v) => {
       enabled = v;
       if (!v) down.clear();
