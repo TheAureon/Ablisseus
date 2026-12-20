@@ -5992,8 +5992,12 @@ vPathUv = position.xz / uTerrainSize + 0.5;`),e.fragmentShader=e.fragmentShader.
         float shine = mix(uSheen, 1.0, groundWet);
         #ifdef GROUND_TEX
         shine = mix(shine, 0.25, gSnow); // (packed snow has a faint sheen)
-        // Snow in shade is lit by the blue sky, not by bounced green: it goes cool blue-grey.
-        reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.88, 0.96, 1.1), gSnow);
+        // Snow in shade is lit by the blue sky, not by bounced green: it goes a pale cool blue-grey.
+        // Snow also lights itself: sunlit snow all around throws light into the shade, and light
+        // scatters through the snowpack, so its shadows stay bright (about a third of the sunlit
+        // side on a clear day), never deep navy.
+        reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(1.4, 1.48, 1.58), gSnow);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uFogSunColor * 0.025 * gSnow * vOcclusion;
         #endif
         reflectedLight.indirectSpecular *= shine * vOcclusion;
         reflectedLight.directSpecular *= shine;
