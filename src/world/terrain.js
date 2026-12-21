@@ -1119,6 +1119,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         uniform sampler2D uShelter;
         uniform float uCalm;
         float waterCalm = 0.0;
+        float waterKeep = 1.0;
         uniform sampler2D uReflectMap;
         uniform float uReflectOn;
         uniform float uReflectLevel;
@@ -1180,7 +1181,19 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         // (and drawn a touch inside where the water's sheet meets the ground, so the wandering
         // line, not the triangles' straight one, is the edge you see)
         depth -= 0.04 + wNoise(vWater.xz * 2.3 - uTime * 0.05) * 0.03;
+        // Over very flat shore a few centimetres decide wet or dry, and the ground's grid lays those
+        // few centimetres out in straight lines and square corners. A gentle, uneven lowering of the
+        // water's reach (never raising it: then the ground's own triangles would cut it off) lets
+        // the waterline wander there in curves, wet patches and dry bars, as on a real beach.
+        float strand = (wNoise(vWater.xz * 0.3 + 5.0) * 0.7 + wNoise(vWater.xz * 1.2 - 2.0) * 0.3) * 0.1;
+        depth -= strand;
         waterDepth = depth;
+        // The ground as it is actually drawn (flat triangles) can rise above the smooth shore used
+        // above; where it does, it would cut the water off along a triangle's straight side. So the
+        // water also thins away a little before it reaches the drawn ground, at a wavering margin.
+        float drawnGround = mix(uSeabed, texture2D(uHeightMap, (groundUv * (uHeightTexels - 1.0) + 0.5) / uHeightTexels).r, inside);
+        float margin = 0.06 + wNoise(vWater.xz * 0.7 + 3.1) * 0.08;
+        waterKeep = smoothstep(0.015, margin, vWater.y - drawnGround - strand);
 
         // Deep water darkens and turns bluer the further down the bottom drops.
         float deep = smoothstep(3.0, 22.0, depth);
@@ -1255,6 +1268,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float glintScale = 1.0 / (1.0 + distance(vWater.xz, cameraPosition.xz) / 30.0); // (bigger glints far off: no speckle)
         float spark = smoothstep(0.86, 0.97, wNoise(vWater.xz * 7.0 * glintScale + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + wNoise(vWater.xz * 19.0 * glintScale - uTime * 2.3) * 0.4);
         outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - 0.7 * waterCalm) * (1.0 - waterFoam) * atmoCloudLight();
+        diffuseColor.a *= waterKeep;
         #include <opaque_fragment>`,
       );
   };
