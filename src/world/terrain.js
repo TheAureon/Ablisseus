@@ -1128,6 +1128,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         uniform float uCalm;
         float waterCalm = 0.0;
         float waterKeep = 1.0;
+        float foamShow = 0.0; // (the foam's own opacity, kept through the shore fade)
         uniform sampler2D uReflectMap;
         uniform float uReflectOn;
         uniform float uReflectLevel;
@@ -1215,7 +1216,8 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
 
         // Foam: a broken lace right at the edge, and soft lines rolling in over the shallows.
         float lace = wNoise(vWater.xz * 1.6 + uTime * 0.25) * 0.6 + wNoise(vWater.xz * 4.3 - uTime * 0.4) * 0.4;
-        float edge = (1.0 - smoothstep(0.0, 0.02 + lace * 0.07, depth)) * smoothstep(0.18, 0.5, lace); // (broken, not a solid line)
+        // (a ragged band a hand's depth in from the thinning film, so the shore fade doesn't swallow it)
+        float edge = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.04, 0.08 + lace * 0.1, depth)) * smoothstep(0.22, 0.55, lace); // (broken, not a solid line)
         float sets = sin(depth * 6.5 + uTime * 1.3 + wNoise(vWater.xz * 0.12) * 6.0);
         float rollers = (1.0 - waterCalm) * smoothstep(0.82, 1.0, sets) * smoothstep(0.03, 0.18, depth) * (1.0 - smoothstep(0.5, 1.5, depth)) * smoothstep(0.35, 0.7, lace);
         // (not inside a river channel: the river's own water is there)
@@ -1228,7 +1230,8 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float foam = clamp(max(edge * 0.75, wash * 0.5) + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
-        diffuseColor.a = max(diffuseColor.a, foam * 0.8);`,
+        diffuseColor.a = max(diffuseColor.a, foam * 0.8);
+        foamShow = foam * 0.8;`,
       )
       .replace(
         '#include <normal_fragment_begin>',
@@ -1278,7 +1281,7 @@ export function createWater(heightTexture, riverMask = null, reflection = null) 
         float glintScale = 1.0 / (1.0 + distance(vWater.xz, cameraPosition.xz) / 30.0); // (bigger glints far off: no speckle)
         float spark = smoothstep(0.86, 0.97, wNoise(vWater.xz * 7.0 * glintScale + vec2(uTime * 1.7, -uTime * 1.1)) * 0.6 + wNoise(vWater.xz * 19.0 * glintScale - uTime * 2.3) * 0.4);
         outgoingLight += uFogSunColor * mirror * spark * 60.0 * uGlitter * (1.0 - 0.7 * waterCalm) * (1.0 - waterFoam) * atmoCloudLight();
-        diffuseColor.a *= waterKeep;
+        diffuseColor.a = max(diffuseColor.a * waterKeep, foamShow * smoothstep(0.05, 0.45, waterKeep));
         #include <opaque_fragment>`,
       );
   };
