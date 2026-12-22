@@ -785,13 +785,13 @@ export function rockPool() {
   // The water: clear and still, so you see the floor through it and the sky in it.
   const water = new THREE.Mesh(
     new THREE.CircleGeometry(1.64, 64).rotateX(-Math.PI / 2).translate(0, 0.19, 0),
-    new THREE.MeshStandardMaterial({ color: '#2a4d4c', transparent: true, opacity: 0.22, roughness: 0.02, metalness: 0.0, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: '#2a4d4c', transparent: true, opacity: 0.32, roughness: 0.03, metalness: 0.0, depthWrite: false, envMapIntensity: 1.4 }),
   );
   water.renderOrder = 2;
   g.add(water);
   // Anemones: a short soft column and a ring of curled tentacles.
   const anemones = [];
-  const anemoneCols = [new THREE.Color('#7a2a34'), new THREE.Color('#5d8a52'), new THREE.Color('#b0645a')];
+  const anemoneCols = [new THREE.Color('#7a2a34'), new THREE.Color('#6b7552'), new THREE.Color('#b0645a')]; // (beadlet red, a dull olive, strawberry)
   for (let i = 0; i < 6; i++) {
     const a = rand() * Math.PI * 2;
     const d = 0.35 + rand() * 1.0;
