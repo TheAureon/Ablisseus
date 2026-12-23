@@ -6146,7 +6146,7 @@ vPathUv = position.xz / uTerrainSize + 0.5;`),e.fragmentShader=e.fragmentShader.
         // Foam: a broken lace right at the edge, and soft lines rolling in over the shallows.
         float lace = wNoise(vWater.xz * 1.6 + uTime * 0.25) * 0.6 + wNoise(vWater.xz * 4.3 - uTime * 0.4) * 0.4;
         // (a ragged band a hand's depth in from the thinning film, so the shore fade doesn't swallow it)
-        float edge = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.04, 0.08 + lace * 0.1, depth)) * smoothstep(0.22, 0.55, lace); // (broken, not a solid line)
+        float edge = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.05, 0.11 + lace * 0.14, depth)) * smoothstep(0.15, 0.48, lace); // (broken, not a solid line)
         float sets = sin(depth * 6.5 + uTime * 1.3 + wNoise(vWater.xz * 0.12) * 6.0);
         float rollers = (1.0 - waterCalm) * smoothstep(0.82, 1.0, sets) * smoothstep(0.03, 0.18, depth) * (1.0 - smoothstep(0.5, 1.5, depth)) * smoothstep(0.35, 0.7, lace);
         // (not inside a river channel: the river's own water is there)
@@ -6156,7 +6156,7 @@ vPathUv = position.xz / uTerrainSize + 0.5;`),e.fragmentShader=e.fragmentShader.
         // draws back, breathing in and out (under the broken lace right at the edge).
         float lap = (sin(uTime * 1.3 + depth * 9.0 + lace * 6.0) * 0.5 + 0.5) * (1.0 - 0.6 * waterCalm);
         float wash = (1.0 - smoothstep(0.0, 0.22 + lap * 0.22, depth + (lace - 0.5) * 0.14)) * (0.55 + 0.45 * lace);
-        float foam = clamp(max(edge * 0.75, wash * 0.5) + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
+        float foam = clamp(max(edge * 0.95, wash * 0.6) + rollers * 0.55, 0.0, 1.0) * uFoam * smoothstep(-0.015, 0.0, depth) * seaShown;
         waterFoam = foam;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
         diffuseColor.a = max(diffuseColor.a, foam * 0.8);
