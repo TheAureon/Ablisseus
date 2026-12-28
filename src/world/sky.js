@@ -287,7 +287,8 @@ const skyFragment = /* glsl */ `
       float turn = smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(uTime * 6.2831853 / uSkyChange));
       float patchy = fbm3(vec2(az * 10.0, el * 5.0) + 3.7);
       float second = smoothstep(patchy - 0.18, patchy + 0.18, turn * 1.36 - 0.18);
-      float cov = 0.0, thick = 0.0, lum = 0.0, lumSoft = 0.0, coverL = 0.0;
+      float cov = 0.0, thick = 0.0, lum = 0.0, lumSoft = 0.0;
+      vec2 uvF = uv;
       if (second < 0.999) {
         cov = texture2D(uCloudA, uv).r;
         thick = texture2D(uCloudA, uv, 3.0).r;          // (blurred: how deep in the cloud this is)
@@ -296,15 +297,20 @@ const skyFragment = /* glsl */ `
       }
       if (second > 0.001) {
         // (the second sky turns the other way round, so the two never line up)
+        // (and it is laid in three times, a third of a turn apart, for a fuller sky of small clouds)
         vec2 uv2 = vec2(1.0 - uv.x + 0.31, uv.y);
-        cov = mix(cov, texture2D(uCloud2A, uv2).r, second);
-        thick = mix(thick, texture2D(uCloud2A, uv2, 3.0).r, second);
-        lum = mix(lum, texture2D(uCloud2L, uv2).r, second);
-        lumSoft = mix(lumSoft, texture2D(uCloud2L, uv2, 4.0).r, second);
+        vec2 uv3 = vec2(1.0 - uv.x + 0.643, uv.y);
+        vec2 uv4 = vec2(1.0 - uv.x + 0.977, uv.y);
+        float c2 = texture2D(uCloud2A, uv2).r, c3 = texture2D(uCloud2A, uv3).r, c4 = texture2D(uCloud2A, uv4).r;
+        uvF = c3 > c2 ? (c4 > c3 ? uv4 : uv3) : (c4 > c2 ? uv4 : uv2);
+        cov = mix(cov, max(c2, max(c3, c4)), second);
+        thick = mix(thick, texture2D(uCloud2A, uvF, 3.0).r, second);
+        lum = mix(lum, texture2D(uCloud2L, uvF).r, second);
+        lumSoft = mix(lumSoft, texture2D(uCloud2L, uvF, 4.0).r, second);
       }
       // Growing and thinning: a slow tide in where each cloud's edge lies.
       float tide = (fbm3(vec2(az * 14.0, el * 7.0) + vec2(uTime * 0.0025, -uTime * 0.002)) - 0.5) * 0.5;
-      float edge0 = mix(0.42, -0.05, uCloudCover) + tide - 0.22 * second; // (the fair-weather photo's clouds are fainter: let more of each through)
+      float edge0 = mix(0.42, -0.05, uCloudCover) + tide - 0.3 * second; // (the fair-weather photo's clouds are fainter: let more of each through)
       float alpha = smoothstep(edge0, edge0 + 0.55, cov) * smoothstep(0.0, 0.05, dir.y);
       if (alpha > 0.002) {
         // Our sun's side: where the cloud thins toward the light, that face is lit.
@@ -314,7 +320,7 @@ const skyFragment = /* glsl */ `
         vec2 toLight = normalize(vec2(dAz * cos(el * 1.5707963), dEl) + 1e-5);
         vec2 stepL = vec2(toLight.x / max(cos(el * 1.5707963), 0.15), toLight.y) * 0.006;
         float thickL = mix(second < 0.999 ? texture2D(uCloudA, uv + stepL, 2.0).r : 0.0,
-                           second > 0.001 ? texture2D(uCloud2A, vec2(1.0 - (uv.x + stepL.x) + 0.31, uv.y + stepL.y), 2.0).r : 0.0, second);
+                           second > 0.001 ? texture2D(uCloud2A, uvF + vec2(-stepL.x, stepL.y), 2.0).r : 0.0, second);
         float detail = lum - lumSoft;                            // the photo's own billows and creases
         float litSide = clamp(0.5 + (thick - thickL) * 3.5 + detail * 1.6, 0.0, 1.0);
         litSide *= mix(1.0, 0.7, smoothstep(0.5, 0.95, thick) * (1.0 - litSide)); // (deep inside, light doesn't get through)
