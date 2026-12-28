@@ -7,7 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import GUI from 'lil-gui';
 
-import { CONFIG, QUALITY_PRESETS } from './config.js';
+import { CONFIG, QUALITY_PRESETS, IS_TOUCH_DEVICE } from './config.js';
 import { atmosphere, FinishPass, GlowBloomPass, GodRaysPass, HillShadowBaker } from './atmosphere.js'; // (first: it upgrades the fog for every material made after)
 import { loadAssets } from './assets.js';
 import { loadGroundTextures } from './world/groundTextures.js';
@@ -30,6 +30,7 @@ import { createPetals } from './world/petals.js';
 import { createPlayer } from './player.js';
 import { createBody } from './body.js';
 import { createMap } from './map.js';
+import { createTouchControls } from './touchControls.js';
 import { startAudio, playFootstep, updateSoundscape } from './audio.js';
 
 const canvas = document.getElementById('scene');
@@ -38,7 +39,7 @@ const overlayStatus = document.getElementById('overlay-status');
 const hint = document.getElementById('hint');
 const crosshair = document.getElementById('crosshair');
 crosshair.style.width = crosshair.style.height = CONFIG.ui.crosshairSize + 'px';
-const isTouch = matchMedia('(pointer: coarse)').matches;
+const isTouch = IS_TOUCH_DEVICE || matchMedia('(pointer: coarse)').matches;
 
 // ── Renderer ────────────────────────────────────────────────────────────────
 // The screen itself gets no edge smoothing and no depth: the world is drawn (smoothed) into the
@@ -380,6 +381,7 @@ addEventListener('keydown', (e) => {
 
 // ── Start / pause ───────────────────────────────────────────────────────────
 overlayStatus.textContent = isTouch ? 'tap to wander' : 'click to wander';
+if (isTouch) overlay.querySelector('.keys').textContent = 'drag on the left to walk (all the way out to hurry) · drag on the right to look · tap the right or JUMP to jump · FLY to soar · MAP · ⚙ for settings';
 overlay.classList.remove('loading'); // the world is ready: let the view show through
 
 function begin() {
@@ -389,8 +391,10 @@ function begin() {
   if (CONFIG.ui.crosshair) crosshair.style.opacity = CONFIG.ui.crosshairOpacity;
   coordsText.classList.toggle('show', CONFIG.ui.coordinates);
   startAudio();
-  if (isTouch) player.setEnabled(true);
-  else canvas.requestPointerLock();
+  if (isTouch) {
+    player.setEnabled(true);
+    touch.begin();
+  } else canvas.requestPointerLock();
 }
 overlay.addEventListener('click', begin);
 canvas.addEventListener('click', () => {
@@ -402,9 +406,10 @@ document.addEventListener('pointerlockchange', () => {
   hint.classList.toggle('show', !locked && overlay.classList.contains('hidden'));
 });
 
-// ── Tweak panel (press G; Esc frees the mouse so you can use it) ─────────────
+// ── Tweak panel (press G; Esc frees the mouse so you can use it; ⚙ on a touch screen) ─────────────
+let gui = null;
 if (CONFIG.debug.gui) {
-  const gui = new GUI({ title: 'Terra Ablisseus — tweaks' });
+  gui = new GUI({ title: 'Terra Ablisseus — tweaks' });
   // Quality: remembered by the browser, and needs a reload to take effect.
   const quality = { preset: CONFIG.render.quality };
   gui.add(quality, 'preset', [...Object.keys(QUALITY_PRESETS), 'custom']).name('quality (reloads)').onChange((value) => {
@@ -435,11 +440,16 @@ if (CONFIG.debug.gui) {
   gui.add(CONFIG.render, 'drawDistanceScale', 0.3, 3, 0.05).name('draw distance');
   gui.add(CONFIG.render.adaptive, 'enabled').name('auto resolution');
   gui.add(adaptive, 'scale').name('resolution scale').listen().disable();
+  gui.add({ toggle: () => perfText.classList.toggle('show') }, 'toggle').name('performance readout (P)');
+  gui.add({ toggle: () => coordsText.classList.toggle('show') }, 'toggle').name('coordinates (C)');
   gui.hide();
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyG') gui.show(gui._hidden);
   });
 }
+
+// ── Touch screens: on-screen stick and buttons ───────────────────────────────
+const touch = isTouch ? createTouchControls({ canvas, player, gui }) : null;
 
 // Handy for poking at things from the browser console.
 const timer = new THREE.Timer();
