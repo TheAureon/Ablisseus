@@ -531,7 +531,7 @@ export const CONFIG = {
     stars: { density: 1, brightness: 1, twinkle: 0.4 },
     milkyWay: 0.8, // brightness of the band of stars across the night sky (0 = off)
     // cover: heaped cumulus, 0 = clear sky … 1 = overcast; cirrus: high wispy streaks (0 = none)
-    clouds: { cover: 0.55, cirrus: 0.6, photo: true }, // photo: real photographed cumulus (false: drawn ones)
+    clouds: { cover: 0.55, cirrus: 0.6, photo: true, changeMinutes: 40 }, // photo: real photographed cumulus (false: drawn ones); changeMinutes: one round of the weather between the two photographed skies
     aurora: { strength: 0.12, inSnow: 0.7 }, // night aurora everywhere / while in the snow biome
     // An immense pale world low in the sky, visible day and night.
     planet: { enabled: true, direction: [-0.55, 0.3, -0.78], sizeDegrees: 11, colorA: '#c9b79c', colorB: '#8fa3c7' },

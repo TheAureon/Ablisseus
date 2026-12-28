@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import cloudCoverUrl from './textures/clouds-a.jpg';
 import cloudLightUrl from './textures/clouds-l.jpg';
+import cloud2CoverUrl from './textures/clouds2-a.jpg';
+import cloud2LightUrl from './textures/clouds2-l.jpg';
 
 /** How far past shadowDistance the cached shadow area reaches, as a share of it (see main.js). */
 export const SHADOW_MARGIN = 0.2;
@@ -51,7 +53,10 @@ const skyFragment = /* glsl */ `
   uniform vec3 uCloudShade;
   uniform sampler2D uCloudA;   // photographed clouds, cut out of a real sky: cover (0 sky .. 1 solid cloud)
   uniform sampler2D uCloudL;   // ...and their brightness in the photo (texture and form)
+  uniform sampler2D uCloud2A;  // a second photographed sky: small, scattered fair-weather clouds
+  uniform sampler2D uCloud2L;
   uniform float uCloudPhoto;   // 1: photographed clouds; 0: the drawn ones
+  uniform float uSkyChange;    // seconds for one full round of the weather: big heaps, then fair weather, and back
   uniform float uAurora;
   uniform float uMilkyWay;
   uniform float uStarDensity;
@@ -276,13 +281,30 @@ const skyFragment = /* glsl */ `
       float uB = fract(u0 + 0.5) - 0.5;
       float u = fwidth(uA) <= fwidth(uB) + 1e-6 ? uA : uB;
       vec2 uv = vec2(u, clamp(el + flow.y * 0.008, 0.0, 0.999));
-      float cov = texture2D(uCloudA, uv).r;
-      float thick = texture2D(uCloudA, uv, 3.0).r;        // (blurred: how deep in the cloud this is)
-      float lum = texture2D(uCloudL, uv).r;
-      float lumSoft = texture2D(uCloudL, uv, 4.0).r;
+      // Which sky: the weather turns slowly from one photographed sky to the other and back.
+      // They don't cross-fade: clouds of one dissolve here and there while the other's form,
+      // place by place, as real weather changes.
+      float turn = smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(uTime * 6.2831853 / uSkyChange));
+      float patchy = fbm3(vec2(az * 10.0, el * 5.0) + 3.7);
+      float second = smoothstep(patchy - 0.18, patchy + 0.18, turn * 1.36 - 0.18);
+      float cov = 0.0, thick = 0.0, lum = 0.0, lumSoft = 0.0, coverL = 0.0;
+      if (second < 0.999) {
+        cov = texture2D(uCloudA, uv).r;
+        thick = texture2D(uCloudA, uv, 3.0).r;          // (blurred: how deep in the cloud this is)
+        lum = texture2D(uCloudL, uv).r;
+        lumSoft = texture2D(uCloudL, uv, 4.0).r;
+      }
+      if (second > 0.001) {
+        // (the second sky turns the other way round, so the two never line up)
+        vec2 uv2 = vec2(1.0 - uv.x + 0.31, uv.y);
+        cov = mix(cov, texture2D(uCloud2A, uv2).r, second);
+        thick = mix(thick, texture2D(uCloud2A, uv2, 3.0).r, second);
+        lum = mix(lum, texture2D(uCloud2L, uv2).r, second);
+        lumSoft = mix(lumSoft, texture2D(uCloud2L, uv2, 4.0).r, second);
+      }
       // Growing and thinning: a slow tide in where each cloud's edge lies.
       float tide = (fbm3(vec2(az * 14.0, el * 7.0) + vec2(uTime * 0.0025, -uTime * 0.002)) - 0.5) * 0.5;
-      float edge0 = mix(0.42, -0.05, uCloudCover) + tide;
+      float edge0 = mix(0.42, -0.05, uCloudCover) + tide - 0.22 * second; // (the fair-weather photo's clouds are fainter: let more of each through)
       float alpha = smoothstep(edge0, edge0 + 0.55, cov) * smoothstep(0.0, 0.05, dir.y);
       if (alpha > 0.002) {
         // Our sun's side: where the cloud thins toward the light, that face is lit.
@@ -291,7 +313,8 @@ const skyFragment = /* glsl */ `
         float dEl = asin(clamp(uLightDir.y, -1.0, 1.0)) / 1.5707963 - el;
         vec2 toLight = normalize(vec2(dAz * cos(el * 1.5707963), dEl) + 1e-5);
         vec2 stepL = vec2(toLight.x / max(cos(el * 1.5707963), 0.15), toLight.y) * 0.006;
-        float thickL = texture2D(uCloudA, uv + stepL, 2.0).r;
+        float thickL = mix(second < 0.999 ? texture2D(uCloudA, uv + stepL, 2.0).r : 0.0,
+                           second > 0.001 ? texture2D(uCloud2A, vec2(1.0 - (uv.x + stepL.x) + 0.31, uv.y + stepL.y), 2.0).r : 0.0, second);
         float detail = lum - lumSoft;                            // the photo's own billows and creases
         float litSide = clamp(0.5 + (thick - thickL) * 3.5 + detail * 1.6, 0.0, 1.0);
         litSide *= mix(1.0, 0.7, smoothstep(0.5, 0.95, thick) * (1.0 - litSide)); // (deep inside, light doesn't get through)
@@ -412,7 +435,10 @@ export function createSky(scene, renderer) {
         uCloudShade: { value: new THREE.Color() },
         uCloudA: { value: cloudMap(cloudCoverUrl) },
         uCloudL: { value: cloudMap(cloudLightUrl) },
+        uCloud2A: { value: cloudMap(cloud2CoverUrl) },
+        uCloud2L: { value: cloudMap(cloud2LightUrl) },
         uCloudPhoto: { value: CONFIG.sky.clouds.photo ? 1 : 0 },
+        uSkyChange: { value: CONFIG.sky.clouds.changeMinutes * 60 },
         uAurora: { value: 0 },
         uMilkyWay: { value: CONFIG.sky.milkyWay },
         uPlanetDir: { value: new THREE.Vector3(...CONFIG.sky.planet.direction).normalize() },
