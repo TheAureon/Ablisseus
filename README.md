@@ -120,7 +120,7 @@ src/
 
 Ground textures in `src/world/textures/` are from [Poly Haven](https://polyhaven.com) (CC0): forrest_ground_01, dry_ground_rocks, rock_face_03, gravelly_sand, snow_02.
 
-The photographed clouds (`src/world/textures/clouds-a.jpg`, `clouds-l.jpg`) are cut out of the sky photo "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal, from [Poly Haven](https://polyhaven.com) (CC0).
+The photographed clouds (`src/world/textures/clouds-a.jpg`, `clouds-l.jpg`) are cut out of the sky photo "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal (sky edits by Jarod Guest), from [Poly Haven](https://polyhaven.com) (CC0).
 
 Ambient sound in `audio/` is cut from CC0 (public domain) recordings on [Freesound](https://freesound.org), as prepared by [omarchy-ambient](https://github.com/funcoder/omarchy-ambient):
 - wind: "Wind on bushes…, close to desert ground" by felix.blume (freesound.org/s/711106)
