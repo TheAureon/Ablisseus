@@ -662,6 +662,15 @@ maxPixelRatio: 2, // sharpness cap on high-density screens (2 = full sharpness o
   },
 };
 
+/** A phone or tablet: the main pointer is a finger and there is no mouse. */
+export const IS_TOUCH_DEVICE = (() => {
+  try {
+    return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  } catch {
+    return false; // (no window: running outside a browser)
+  }
+})();
+
 // ── Quality presets ─────────────────────────────────────────────────────────
 // Each preset overrides just these settings. The choice in the G panel is
 // remembered by the browser and wins over `render.quality` above.
@@ -701,6 +710,32 @@ export const QUALITY_PRESETS = {
     render: { realisticTrees: false, realisticGrass: true, ao: { enabled: true, samples: 16, radius: 3 }, maxPixelRatio: 2, antialias: 4, shadowMapSize: 4096, shadowDistance: 120, shadowSoftness: 3, drawDistanceScale: 1.5, farDrawDistance: 800, godRays: { enabled: true, samples: 80 } },
     atmosphere: { hillShadows: { steps: 96, reach: 640 }, skyLight: { enabled: true, size: 256 } },
   },
+  // Phones and tablets: the simple stand-in trees and grass, no reflections, ambient occlusion, light shafts
+  // or bloom, short shadows and draw distance, and a resolution that drops by itself when the frame rate
+  // does. Chosen automatically on a touch screen unless a quality has been picked in the settings.
+  mobile: {
+    water: { reflections: { enabled: false } },
+    render: {
+      realisticTrees: false,
+      realisticGrass: false,
+      ao: { enabled: false },
+      maxPixelRatio: 1.5,
+      antialias: 2,
+      shadowMapSize: 1024,
+      shadowDistance: 30,
+      drawDistanceScale: 0.5,
+      farDrawDistance: 300,
+      treeDetailDistance: 20,
+      impostorDistance: 50,
+      grassDetailDistance: 10,
+      propDetailDistance: 25,
+      godRays: { enabled: false },
+      bloom: { enabled: false },
+      adaptive: { enabled: true, targetFps: 45, minScale: 0.6 },
+    },
+    atmosphere: { hillShadows: { steps: 0 }, skyLight: { enabled: false } },
+    ui: { map: { resolution: 1100 } },
+  },
   // Everything at its most detailed: needs a strong graphics card.
   cinematic: {
     water: { reflections: { enabled: true, scale: 0.5 } },
@@ -731,6 +766,7 @@ export const QUALITY_PRESETS = {
     // (storage unavailable: use the setting above)
   }
   if (stored) chosen = stored;
+  else if (IS_TOUCH_DEVICE) chosen = 'mobile'; // (a phone or tablet that hasn't picked a quality yet)
   CONFIG.render.quality = chosen;
   const preset = QUALITY_PRESETS[chosen];
   if (!preset) return; // 'custom': the values above, as written

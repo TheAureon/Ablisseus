@@ -45,7 +45,13 @@ This serves `dev.html` (the source page) with live reload while you tweak.
 | Coordinates | `C` |
 | Performance (frame rate, triangles, draw calls) | `P` |
 | Tweak panel | `G` (press `Esc` first to free the mouse) |
-| Touch | drag left half of screen to walk, right half to look, tap right half to jump |
+| Touch: walk | drag on the left half of the screen (a stick appears under your thumb); drag it all the way out to hurry |
+| Touch: look | drag on the right half; tap it, or press **JUMP**, to jump |
+| Touch: fly | **FLY** to toggle; hold **UP** / **DOWN** to rise and sink |
+| Touch: map, settings | **MAP** and **⚙** at the top left (the settings panel holds quality, performance readout and coordinates) |
+
+On a phone or tablet the game picks the `mobile` quality preset by itself (simple trees and grass, no
+reflections or post effects, automatic resolution) unless another quality has been chosen in the settings.
 
 ## Where to change things
 
@@ -95,6 +101,7 @@ src/
   placeholders.js  stand-in shapes
   main.js          renderer, post-processing, frame loop, tweak panel
   player.js        first-person movement and input
+  touchControls.js on-screen stick and buttons for phones and tablets
   body.js          your own body, seen when looking down
   map.js           the map (M), drawn from the world's own data
   atmosphere.js    shared shading: fog and mist, cloud and hill shadows, rim light, light shafts, colour grade
