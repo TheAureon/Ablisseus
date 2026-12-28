@@ -3,6 +3,8 @@
 
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import cloudCoverUrl from './textures/clouds-a.jpg';
+import cloudLightUrl from './textures/clouds-l.jpg';
 
 /** How far past shadowDistance the cached shadow area reaches, as a share of it (see main.js). */
 export const SHADOW_MARGIN = 0.2;
@@ -47,6 +49,9 @@ const skyFragment = /* glsl */ `
   uniform float uCirrus;       // amount of high wispy cloud
   uniform vec3 uCloudLit;
   uniform vec3 uCloudShade;
+  uniform sampler2D uCloudA;   // photographed clouds, cut out of a real sky: cover (0 sky .. 1 solid cloud)
+  uniform sampler2D uCloudL;   // ...and their brightness in the photo (texture and form)
+  uniform float uCloudPhoto;   // 1: photographed clouds; 0: the drawn ones
   uniform float uAurora;
   uniform float uMilkyWay;
   uniform float uStarDensity;
@@ -255,7 +260,56 @@ const skyFragment = /* glsl */ `
     // same pattern is sampled where the line of sight crosses the base and
     // where it crosses the top, so looking up you see a dark, flat underside,
     // and toward the horizon its bright sides and sunlit tops rise above it.
-    if (uCloudCover > 0.01 && dir.y > 0.0) {
+    if (uCloudPhoto > 0.5 && uCloudCover > 0.01 && dir.y > 0.0) {
+      // ── Photographed cumulus ──
+      // A real sky, photographed all round and cut out, laid over our own sky. It drifts
+      // slowly round, and a slow flow bends it and a slow tide grows and thins each cloud,
+      // so shapes keep changing. The light comes from our sun, not the photo's: the photo
+      // gives the clouds' outline, texture and thin, see-through edges.
+      float az = atan(dir.z, dir.x) / 6.2831853;
+      float el = asin(clamp(dir.y, 0.0, 1.0)) / 1.5707963;
+      vec2 flowP = vec2(az * 9.0, el * 4.0);
+      vec2 flow = vec2(fbm3(flowP + vec2(uTime * 0.004, 0.0)), fbm3(flowP + 7.3 - vec2(0.0, uTime * 0.0035))) - 0.5;
+      float u0 = az + uTime * 0.00018 + flow.x * 0.006;
+      // (pick the seam-free copy of u, so the mip level never jumps where the panorama wraps)
+      float uA = fract(u0);
+      float uB = fract(u0 + 0.5) - 0.5;
+      float u = fwidth(uA) <= fwidth(uB) + 1e-6 ? uA : uB;
+      vec2 uv = vec2(u, clamp(el + flow.y * 0.008, 0.0, 0.999));
+      float cov = texture2D(uCloudA, uv).r;
+      float thick = texture2D(uCloudA, uv, 3.0).r;        // (blurred: how deep in the cloud this is)
+      float lum = texture2D(uCloudL, uv).r;
+      float lumSoft = texture2D(uCloudL, uv, 4.0).r;
+      // Growing and thinning: a slow tide in where each cloud's edge lies.
+      float tide = (fbm3(vec2(az * 14.0, el * 7.0) + vec2(uTime * 0.0025, -uTime * 0.002)) - 0.5) * 0.5;
+      float edge0 = mix(0.42, -0.05, uCloudCover) + tide;
+      float alpha = smoothstep(edge0, edge0 + 0.55, cov) * smoothstep(0.0, 0.05, dir.y);
+      if (alpha > 0.002) {
+        // Our sun's side: where the cloud thins toward the light, that face is lit.
+        float lightAz = atan(uLightDir.z, uLightDir.x) / 6.2831853;
+        float dAz = fract(lightAz - az + 0.5) - 0.5;
+        float dEl = asin(clamp(uLightDir.y, -1.0, 1.0)) / 1.5707963 - el;
+        vec2 toLight = normalize(vec2(dAz * cos(el * 1.5707963), dEl) + 1e-5);
+        vec2 stepL = vec2(toLight.x / max(cos(el * 1.5707963), 0.15), toLight.y) * 0.006;
+        float thickL = texture2D(uCloudA, uv + stepL, 2.0).r;
+        float detail = lum - lumSoft;                            // the photo's own billows and creases
+        float litSide = clamp(0.5 + (thick - thickL) * 3.5 + detail * 1.6, 0.0, 1.0);
+        litSide *= mix(1.0, 0.7, smoothstep(0.5, 0.95, thick) * (1.0 - litSide)); // (deep inside, light doesn't get through)
+        float lightUp = smoothstep(-0.1, 0.4, uLightDir.y);
+        vec3 cloud = mix(uCloudShade * 0.82, uCloudLit * 1.28, litSide * (0.55 + 0.45 * lightUp));
+        // ...plus a little of the photo's own light and shade, for depth.
+        cloud *= 0.78 + 0.32 * lum + detail * 0.5;
+        // Low sun gilds the faces turned toward it.
+        cloud += uSunColor * (0.9 + 0.6 * day) * lowSun * smoothstep(-0.18, 0.02, uSunDir.y) * pow(sunSide, 1.5) * litSide * 0.5;
+        // Thin edges glow when the light is behind them: light through the cloud.
+        float lightBehind = pow(max(dot(dir, uLightDir), 0.0), 7.0);
+        cloud += uSunColor * mix(1.0, 0.35, uNight) * (uSunStrength + uMoonStrength * 0.4) * lightBehind * (1.0 - thick) * 1.8;
+        cloud *= mix(1.0, 0.55, uNight);
+        cloud = mix(cloud, col, exp(-h * 9.0) * 0.6);
+        col = mix(col, cloud, alpha * 0.96);
+        cloudShadowOnStars = max(cloudShadowOnStars, alpha);
+      }
+    } else if (uCloudCover > 0.01 && dir.y > 0.0) {
       vec2 onPlane = dir.xz / (dir.y + 0.1);
       vec2 drift = vec2(uTime * 0.008, uTime * 0.003);
       float threshold = mix(0.72, 0.3, uCloudCover);   // more cover, lower threshold, more cloud
@@ -317,6 +371,16 @@ const skyFragment = /* glsl */ `
   }`;
 
 /** @param renderer needed to capture the sky as light for the world (see skyLight below) */
+/** One of the photographed-cloud maps: wraps all the way round, mipmapped, crisp at a slant. */
+function cloudMap(url) {
+  const t = new THREE.TextureLoader().load(url);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 export function createSky(scene, renderer) {
   const r = CONFIG.render;
 
@@ -346,6 +410,9 @@ export function createSky(scene, renderer) {
         uStarTurn: { value: 0 },
         uCloudLit: { value: new THREE.Color() },
         uCloudShade: { value: new THREE.Color() },
+        uCloudA: { value: cloudMap(cloudCoverUrl) },
+        uCloudL: { value: cloudMap(cloudLightUrl) },
+        uCloudPhoto: { value: CONFIG.sky.clouds.photo ? 1 : 0 },
         uAurora: { value: 0 },
         uMilkyWay: { value: CONFIG.sky.milkyWay },
         uPlanetDir: { value: new THREE.Vector3(...CONFIG.sky.planet.direction).normalize() },
