@@ -142,16 +142,39 @@ const skyFragment = /* glsl */ `
 
     // ── The air itself ──
     // Zenith to horizon, with a soft pale haze band just above the horizon.
-    vec3 col = mix(uHorizon, uTop, pow(h, 0.42));
-    col = mix(col, uHorizon * 1.06 + 0.02, exp(-h * 11.0) * 0.45);
+    // A low sun colours the horizon on its own side only; away from it the horizon is a cool
+    // blue-grey (where the earth's shadow and the pink belt rise later).
+    vec3 horizon = mix(uHorizon, vec3(dot(uHorizon, vec3(0.3, 0.59, 0.11))) * vec3(0.78, 0.88, 1.12),
+                       lowSun * pow(1.0 - sunSide, 1.3) * 0.85);
+    vec3 col = mix(horizon, uTop, pow(h, 0.42));
+    // At sunrise and sunset, toward the sun, the sky doesn't blend straight from the orange
+    // horizon into the blue (orange and blue mixed make mauve): it passes through a pale,
+    // yellowish band first, then a clear, whitish blue, as in a real evening sky.
+    {
+      float hl = dot(horizon, vec3(0.3, 0.59, 0.11));
+      vec3 pale = mix(horizon, vec3(hl) * vec3(1.12, 1.04, 0.86) + 0.03, 0.6);
+      vec3 clearBlue = mix(uTop, vec3(dot(uTop, vec3(0.3, 0.59, 0.11))) * vec3(0.86, 1.0, 1.2) + 0.04, 0.35);
+      vec3 evening = mix(horizon, pale, smoothstep(0.0, 0.12, h));
+      evening = mix(evening, clearBlue, smoothstep(0.08, 0.55, h));
+      evening = mix(evening, uTop, smoothstep(0.45, 1.0, h));
+      col = mix(col, evening, lowSun * smoothstep(-0.2, 0.0, uSunDir.y) * smoothstep(0.15, 0.75, sunSide));
+    }
+    col = mix(col, horizon * 1.06 + 0.02, exp(-h * 11.0) * 0.45);
+    // Afterglow: once the sun is down, a band of orange and red lingers low over where it set.
+    float afterglow = smoothstep(-0.16, -0.06, uSunDir.y) * (1.0 - smoothstep(-0.02, 0.04, uSunDir.y));
+    col = mix(col, vec3(1.0, 0.46, 0.24) * 0.9, afterglow * pow(sunSide, 2.5) * exp(-h * 9.0) * 0.75);
+    col = mix(col, vec3(1.0, 0.78, 0.5) * 0.55, afterglow * pow(sunSide, 3.0) * smoothstep(0.03, 0.1, h) * exp(-h * 6.0) * 0.35);
     // Light scattered by the air piles up around the sun: a broad warm glow and a tight bright aureole.
-    col += uSunColor * uSunStrength * (pow(s, 4.0) * 0.12 + pow(s, 24.0) * 0.22 + pow(s, 260.0) * 0.55);
+    // (its broad glow is a pale gold, never the deep orange of the sun itself: added to blue, that turns mauve)
+    vec3 glowTint = mix(uSunColor, vec3(1.0, 0.93, 0.78), 0.5);
+    col += uSunStrength * (glowTint * pow(s, 4.0) * 0.12 + glowTint * pow(s, 24.0) * 0.22 + uSunColor * pow(s, 260.0) * 0.55);
     // A low sun floods its side of the sky with colour, most of all near the horizon…
-    float sunBand = lowSun * pow(sunSide, 3.0) * exp(-h * 3.2);
+    float sunBand = lowSun * pow(sunSide, 3.0) * exp(-h * 5.0);
     col = mix(col, uSunColor * (0.85 + 0.4 * day), sunBand * 0.55 * smoothstep(-0.2, 0.0, uSunDir.y));
     // …while the far side stays cool, deepening toward violet overhead.
     col *= mix(vec3(1.0), vec3(0.9, 0.93, 1.06), (1.0 - sunSide) * lowSun * day * 0.6);
-    col = mix(col, col * vec3(0.92, 0.82, 1.08), lowSun * day * smoothstep(0.3, 0.9, h) * 0.35);
+    // (only a touch: a real sunset sky stays blue overhead; the pink belongs low, opposite the sun)
+    col = mix(col, col * vec3(0.96, 0.93, 1.03), lowSun * day * smoothstep(0.3, 0.9, h) * 0.3);
 
     // Twilight, opposite the sun: the earth's own shadow rises as a blue-grey
     // band along the horizon, with a pink glow (the belt of Venus) above it.
@@ -273,7 +296,10 @@ const skyFragment = /* glsl */ `
       // gives the clouds' outline, texture and thin, see-through edges.
       float az = atan(dir.z, dir.x) / 6.2831853;
       float el = asin(clamp(dir.y, 0.0, 1.0)) / 1.5707963;
-      vec2 flowP = vec2(az * 9.0, el * 4.0);
+      // (slow noise is measured on a plane above, not by angle round: angle jumps where it wraps,
+      // and anything measured by it shows a seam there)
+      vec2 sp = dir.xz / (dir.y + 0.35);
+      vec2 flowP = sp * 2.6;
       vec2 flow = vec2(fbm3(flowP + vec2(uTime * 0.004, 0.0)), fbm3(flowP + 7.3 - vec2(0.0, uTime * 0.0035))) - 0.5;
       float u0 = az + uTime * 0.00018 + flow.x * 0.006;
       // (pick the seam-free copy of u, so the mip level never jumps where the panorama wraps)
@@ -284,8 +310,8 @@ const skyFragment = /* glsl */ `
       // Which sky: the weather turns slowly from one photographed sky to the other and back.
       // They don't cross-fade: clouds of one dissolve here and there while the other's form,
       // place by place, as real weather changes.
-      float turn = smoothstep(0.3, 0.7, 0.5 + 0.5 * sin(uTime * 6.2831853 / uSkyChange));
-      float patchy = fbm3(vec2(az * 10.0, el * 5.0) + 3.7);
+      float turn = smoothstep(0.3, 0.7, 0.5 - 0.5 * cos(uTime * 6.2831853 / uSkyChange)); // (starting under the big heaps)
+      float patchy = fbm3(sp * 3.0 + 3.7);
       float second = smoothstep(patchy - 0.18, patchy + 0.18, turn * 1.36 - 0.18);
       float cov = 0.0, thick = 0.0, lum = 0.0, lumSoft = 0.0;
       vec2 uvF = uv;
@@ -309,7 +335,7 @@ const skyFragment = /* glsl */ `
         lumSoft = mix(lumSoft, texture2D(uCloud2L, uvF, 4.0).r, second);
       }
       // Growing and thinning: a slow tide in where each cloud's edge lies.
-      float tide = (fbm3(vec2(az * 14.0, el * 7.0) + vec2(uTime * 0.0025, -uTime * 0.002)) - 0.5) * 0.5;
+      float tide = (fbm3(sp * 4.2 + vec2(uTime * 0.0025, -uTime * 0.002)) - 0.5) * 0.5;
       float edge0 = mix(0.42, -0.05, uCloudCover) + tide - 0.3 * second; // (the fair-weather photo's clouds are fainter: let more of each through)
       float alpha = smoothstep(edge0, edge0 + 0.55, cov) * smoothstep(0.0, 0.05, dir.y);
       if (alpha > 0.002) {
@@ -325,15 +351,27 @@ const skyFragment = /* glsl */ `
         float litSide = clamp(0.5 + (thick - thickL) * 3.5 + detail * 1.6, 0.0, 1.0);
         litSide *= mix(1.0, 0.7, smoothstep(0.5, 0.95, thick) * (1.0 - litSide)); // (deep inside, light doesn't get through)
         float lightUp = smoothstep(-0.1, 0.4, uLightDir.y);
-        vec3 cloud = mix(uCloudShade * 0.82, uCloudLit * 1.28, litSide * (0.55 + 0.45 * lightUp));
+        // Shade on a cloud is a soft, cool grey, not the colour of the sky around it.
+        vec3 shadeN = mix(vec3(dot(uCloudShade, vec3(0.3, 0.59, 0.11))), uCloudShade, 0.35);
+        vec3 shade = mix(uCloudShade * 0.82, shadeN * 0.8, lowSun);
+        // In daylight the lit faces are the day's light. As the sun sinks they catch its colour,
+        // gold then orange then rose, brightest on the side of the sky the sun is in; clouds are
+        // high, so they keep the last light a while after the sun has set at the ground, and
+        // only then fade to grey.
+        float sunUp = smoothstep(-0.14, 0.02, uSunDir.y);
+        vec3 glowCol = mix(vec3(1.0, 0.5, 0.3), uSunColor, smoothstep(0.02, 0.3, uSunDir.y));
+        glowCol = mix(vec3(0.95, 0.36, 0.38), glowCol, smoothstep(-0.1, 0.02, uSunDir.y));
+        vec3 lit = mix(uCloudLit * 1.28, glowCol * mix(0.75, 1.55, pow(sunSide, 1.5)), lowSun * sunUp);
+        lit = mix(shadeN * 0.95, lit, sunUp);
+        vec3 cloud = mix(shade, lit, litSide * (0.55 + 0.45 * max(lightUp, lowSun * sunUp)));
         // ...plus a little of the photo's own light and shade, for depth.
         cloud *= 0.78 + 0.32 * lum + detail * 0.5;
-        // Low sun gilds the faces turned toward it.
-        cloud += uSunColor * (0.9 + 0.6 * day) * lowSun * smoothstep(-0.18, 0.02, uSunDir.y) * pow(sunSide, 1.5) * litSide * 0.5;
         // Thin edges glow when the light is behind them: light through the cloud.
         float lightBehind = pow(max(dot(dir, uLightDir), 0.0), 7.0);
-        cloud += uSunColor * mix(1.0, 0.35, uNight) * (uSunStrength + uMoonStrength * 0.4) * lightBehind * (1.0 - thick) * 1.8;
-        cloud *= mix(1.0, 0.55, uNight);
+        cloud += mix(uSunColor, glowCol, lowSun) * mix(1.0, 0.35, uNight) * (uSunStrength + uMoonStrength * 0.4) * lightBehind * (1.0 - thick) * 1.8;
+        // At night, clouds are dim grey shapes a little paler than the dark sky, faintly moonlit.
+        vec3 nightCloud = col * 1.35 + vec3(0.025, 0.03, 0.04) * (0.3 + litSide) * uMoonStrength;
+        cloud = mix(cloud, nightCloud, smoothstep(0.2, 0.9, uNight));
         cloud = mix(cloud, col, exp(-h * 9.0) * 0.6);
         col = mix(col, cloud, alpha * 0.96);
         cloudShadowOnStars = max(cloudShadowOnStars, alpha);

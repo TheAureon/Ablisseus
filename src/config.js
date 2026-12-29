@@ -523,8 +523,8 @@ export const CONFIG = {
       { t: 0.40, skyTop: '#3a82d4', skyHorizon: '#c4e2f2', lightColor: '#fff3dd', lightIntensity: 4.4,  ambientSky: '#b5d3f0', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
       { t: 0.60, skyTop: '#3a7fcf', skyHorizon: '#cfe3ea', lightColor: '#fff0d2', lightIntensity: 4.4,  ambientSky: '#b5d0ea', ambientGround: '#5a5a44', ambientIntensity: 0.6,  fogDensity: 0.0019, stars: 0.0, motes: 0.15, exposure: 0.86 },
       { t: 0.70, skyTop: '#3f66b0', skyHorizon: '#ffcf9c', lightColor: '#ffbf85', lightIntensity: 3.2,  ambientSky: '#a7b4d6', ambientGround: '#4f4234', ambientIntensity: 0.6,  fogDensity: 0.0030, stars: 0.0, motes: 0.3, exposure: 0.92 },
-      { t: 0.75, skyTop: '#2b2f6e', skyHorizon: '#f07a52', lightColor: '#ff8a55', lightIntensity: 0.0,  ambientSky: '#6e76a4', ambientGround: '#2e2a30', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.6, exposure: 1.15},
-      { t: 0.80, skyTop: '#0c0f2c', skyHorizon: '#3a2f5c', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 1.0, exposure: 1.35},
+      { t: 0.75, skyTop: '#233a6e', skyHorizon: '#f07a52', lightColor: '#ff8a55', lightIntensity: 0.0,  ambientSky: '#6e76a4', ambientGround: '#2e2a30', ambientIntensity: 1.6,  fogDensity: 0.0041, stars: 0.15, motes: 0.6, exposure: 1.15},
+      { t: 0.80, skyTop: '#0b1130', skyHorizon: '#2e3358', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0033, stars: 0.8, motes: 1.0, exposure: 1.35},
       { t: 1.00, skyTop: '#04050d', skyHorizon: '#141c3a', lightColor: '#8fa8ff', lightIntensity: 1.1, ambientSky: '#4a5c9c', ambientGround: '#1d2440', ambientIntensity: 1.7, fogDensity: 0.0028, stars: 1.0, motes: 1.0, exposure: 1.35},
     ],
     // density: how many (1 = normal), brightness, twinkle: how much they shimmer (strongest low in the sky)
