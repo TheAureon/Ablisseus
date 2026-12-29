@@ -363,12 +363,15 @@ const skyFragment = /* glsl */ `
         glowCol = mix(vec3(0.95, 0.36, 0.38), glowCol, smoothstep(-0.1, 0.02, uSunDir.y));
         vec3 lit = mix(uCloudLit * 1.28, glowCol * mix(0.75, 1.55, pow(sunSide, 1.5)), lowSun * sunUp);
         lit = mix(shadeN * 0.95, lit, sunUp);
-        vec3 cloud = mix(shade, lit, litSide * (0.55 + 0.45 * max(lightUp, lowSun * sunUp)));
-        // ...plus a little of the photo's own light and shade, for depth.
-        cloud *= 0.78 + 0.32 * lum + detail * 0.5;
+        // The photo's own light and shade leads (it is what makes them read as real clouds);
+        // our sun's side only leans on it, so lit faces still turn toward our sun.
+        float photoLit = clamp((lum - 0.22) / 0.72, 0.0, 1.0);
+        float shading = clamp(photoLit * 0.85 + (litSide - 0.5) * 0.3 + 0.08, 0.0, 1.0);
+        vec3 cloud = mix(shade, lit, shading * (0.6 + 0.4 * max(lightUp, lowSun * sunUp)));
+        cloud *= 0.94 + detail * 0.25;
         // Thin edges glow when the light is behind them: light through the cloud.
-        float lightBehind = pow(max(dot(dir, uLightDir), 0.0), 7.0);
-        cloud += mix(uSunColor, glowCol, lowSun) * mix(1.0, 0.35, uNight) * (uSunStrength + uMoonStrength * 0.4) * lightBehind * (1.0 - thick) * 1.8;
+        float lightBehind = pow(max(dot(dir, uLightDir), 0.0), 40.0); // (only close to the sun: no halo round every cloud)
+        cloud += mix(uSunColor, glowCol, lowSun) * mix(1.0, 0.35, uNight) * (uSunStrength + uMoonStrength * 0.4) * lightBehind * (1.0 - thick) * smoothstep(0.15, 0.6, cov) * 1.4;
         // At night, clouds are dim grey shapes a little paler than the dark sky, faintly moonlit.
         vec3 nightCloud = col * 1.35 + vec3(0.025, 0.03, 0.04) * (0.3 + litSide) * uMoonStrength;
         cloud = mix(cloud, nightCloud, smoothstep(0.2, 0.9, uNight));
